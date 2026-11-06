@@ -11,7 +11,7 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
 [[d1_databases]]
-binding = "moments"
+binding = "DB"
 database_name = "moments"
 database_id = "a57c4c39-6bd5-4ded-a7b7-b8ba59bb3e5e"
 migrations_dir = "migrations"
