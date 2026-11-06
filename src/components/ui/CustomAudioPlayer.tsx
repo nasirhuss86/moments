@@ -19,6 +19,7 @@ export interface CustomAudioPlayerProps {
   coverUrl?: string;
   autoPlay?: boolean;
   className?: string;
+  onError?: () => void;
 }
 
 function formatAudioTime(seconds: number): string {
@@ -35,6 +36,7 @@ export const CustomAudioPlayer: React.FC<CustomAudioPlayerProps> = ({
   coverUrl,
   autoPlay = true,
   className = '',
+  onError,
 }) => {
   const audioRef = useRef<HTMLAudioElement>(null);
   const progressTrackRef = useRef<HTMLDivElement>(null);
@@ -184,6 +186,7 @@ export const CustomAudioPlayer: React.FC<CustomAudioPlayerProps> = ({
         src={src}
         autoPlay={autoPlay}
         preload="metadata"
+        onError={onError}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={() => {

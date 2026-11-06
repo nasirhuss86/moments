@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
 import { FileArchive, Folder, Presentation } from 'lucide-react';
 import { cn, formatBytes } from '../../utils/format';
-import { toDisplayable } from '../../services/convert';
+import { isHeic, isRaw, isTiff, toDisplayable } from '../../services/convert';
 import { CustomVideoPlayer } from '../ui/CustomVideoPlayer';
 import { CustomAudioPlayer } from '../ui/CustomAudioPlayer';
 
@@ -30,23 +30,23 @@ export type PreviewKind =
   | 'binary';
 
 const TEXT_EXT =
-  /\.(txt|log|ini|cfg|conf|env|yml|yaml|toml|xml|html?|css|scss|less|js|jsx|ts|tsx|mjs|cjs|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|graphql|vue|svelte|lua|r|dart|gradle|properties|srt|vtt|tex|gitignore|dockerfile|makefile)$/i;
+  /\.(txt|log|ini|cfg|conf|env|yml|yaml|toml|xml|html?|css|scss|less|js|jsx|ts|tsx|mjs|cjs|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|graphql|vue|svelte|lua|r|dart|gradle|properties|srt|vtt|tex|gitignore|dockerfile|makefile|jsonl|ndjson|ipynb|eml|ics|vcf|rst|adoc|asciidoc|diff|patch|gpx|kml|m3u|m3u8)$/i;
 
 export function previewKind(name: string, mime: string): PreviewKind {
   const n = name.toLowerCase();
-  if (/\.(heic|heif)$/.test(n) || /\.(arw|cr2|cr3|nef|nrw|dng|raf|orf|rw2|pef|srw)$/.test(n)) return 'convertible-image';
+  if (isHeic(n, mime) || isTiff(n, mime) || isRaw(n)) return 'convertible-image';
   if (n.endsWith('.svg') || mime === 'image/svg+xml') return 'svg';
-  if (/^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd.microsoft.icon)$/.test(mime) || /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/.test(n)) return 'image';
+  if (/^image\/(png|jpe?g|gif|webp|avif|bmp|apng|x-icon|vnd.microsoft.icon)$/.test(mime) || /\.(png|jpe?g|gif|webp|avif|bmp|apng|ico)$/.test(n)) return 'image';
   if (mime === 'application/pdf' || n.endsWith('.pdf')) return 'pdf';
-  if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(n)) return 'video';
-  if (mime.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|oga|flac|opus)$/.test(n)) return 'audio';
+  if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv|avi|wmv|flv|3gp|3g2|mts|m2ts|mpg|mpeg|mxf|vob)$/.test(n)) return 'video';
+  if (mime.startsWith('audio/') || /\.(mp2|mp3|m4a|m4b|aac|wav|wave|ogg|oga|flac|opus|weba|aif|aiff|amr|wma|mid|midi)$/.test(n)) return 'audio';
   if (/\.(md|markdown|mdx)$/.test(n)) return 'markdown';
   if (/\.(csv|tsv)$/.test(n) || mime === 'text/csv') return 'csv';
   if (n.endsWith('.json') || mime === 'application/json') return 'json';
   if (n.endsWith('.docx')) return 'docx';
   if (/\.(xlsx|xlsm)$/.test(n)) return 'xlsx';
   if (n.endsWith('.pptx')) return 'pptx';
-  if (/\.(zip|jar|apk|epub)$/.test(n) || mime === 'application/zip') return 'zip';
+  if (/\.(zip|jar|apk|epub|odt|ods|odp)$/.test(n) || /^(application\/zip|application\/x-zip-compressed)$/.test(mime)) return 'zip';
   if (/\.(ttf|otf|woff2?)$/.test(n) || mime.startsWith('font/')) return 'font';
   if (mime.startsWith('text/') || TEXT_EXT.test(n) || /^(readme|license|changelog|makefile|dockerfile)$/i.test(n)) return 'text';
   return 'binary';
@@ -121,6 +121,7 @@ export function PdfView({ blob }: { blob: Blob }) {
 export function VideoView({ blob }: { blob: Blob }) {
   const url = useObjectUrl(blob);
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [url]);
   if (!url) return null;
   if (failed) return <Message title="This video format can’t play in the browser" body="Download it to watch in a video player." />;
   return (
@@ -134,17 +135,18 @@ export function VideoView({ blob }: { blob: Blob }) {
     </div>
   );
 }
-
 export function AudioView({ blob, name }: { blob: Blob; name: string }) {
   const url = useObjectUrl(blob);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [url]);
   if (!url) return null;
+  if (failed) return <Message title="This audio format can’t play in the browser" body="Download it to listen in an audio player." />;
   return (
     <div className="flex size-full items-center justify-center p-4">
-      <CustomAudioPlayer src={url} name={name} autoPlay className="w-full" />
+      <CustomAudioPlayer src={url} name={name} autoPlay onError={() => setFailed(true)} className="w-full" />
     </div>
   );
 }
-
 export function SvgView({ blob, name }: { blob: Blob; name: string }) {
   // Rendering through <img> keeps any scripts inside the SVG from running.
   return <ImageView blob={new Blob([blob], { type: 'image/svg+xml' })} name={name} />;

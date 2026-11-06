@@ -75,22 +75,30 @@ async function fetchVerified(t: Target, key: CryptoKey, variant: Variant, part: 
   for (;;) {
     const { data, replica } = await fetchPart(t, variant, part, signal, exclude);
     try {
-      return await decryptBytes(key, data, `${variant}:${part}`);
-    } catch (e) {
-      if (!replica || exclude.length >= 5) throw e;
-      exclude.push(replica);
-      if (t.access.type !== 'share') {
-        void fetch(`/api/items/${t.id}/corrupt`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'x-moments': '1', 'content-type': 'application/json' },
-          body: JSON.stringify({ variant, part, replica }),
-        }).catch(() => {});
+      return await decryptBytes(key, data, variant + ':' + part);
+    } catch {
+      // Older API uploads did not authenticate the variant/part as AES-GCM AAD.
+      // Match the API decryptor's compatibility path before treating a copy as corrupt.
+      try {
+        return await decryptBytes(key, data);
+      } catch (e) {
+        if (!replica || exclude.length >= 5) {
+          const reason = e instanceof Error ? e.message : String(e);
+          throw new Error('Could not decrypt ' + variant + ' part ' + part + ': ' + reason);
+        }
+        exclude.push(replica);
+        if (t.access.type !== 'share') {
+          void fetch('/api/items/' + t.id + '/corrupt', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'x-moments': '1', 'content-type': 'application/json' },
+            body: JSON.stringify({ variant, part, replica }),
+          }).catch(() => {});
+        }
       }
     }
   }
 }
-
 /** Downloads and decrypts one variant of an item. */
 export async function loadVariant(t: Target, variant: Variant, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Blob> {
   const count = t.parts[variant];
@@ -185,24 +193,27 @@ export function displayVariant(t: Target, want: Variant): Variant | null {
 }
 
 /** React hook: object URL of a decrypted variant, or null while it loads. */
-export function useMediaUrl(t: Target | null | undefined, want: Variant): { url: string | null; error: boolean } {
+export function useMediaUrl(t: Target | null | undefined, want: Variant): { url: string | null; error: string | null } {
   const variant = t ? displayVariant(t, want) : null;
   const k = t && variant ? cacheKey(t.id, variant) : '';
-  const [state, setState] = useState<{ k: string; url: string | null; error: boolean }>(() => ({ k, url: k ? (urls.get(k) ?? null) : null, error: false }));
+  const [state, setState] = useState<{ k: string; url: string | null; error: string | null }>(() => ({ k, url: k ? (urls.get(k) ?? null) : null, error: null }));
 
   useEffect(() => {
     if (!t || !variant) return;
     let alive = true;
     const existing = urls.get(k);
     if (existing) {
-      setState({ k, url: existing, error: false });
+      setState({ k, url: existing, error: null });
       return;
     }
-    setState({ k, url: null, error: false });
-    const onUrl = (u: string) => alive && setState({ k, url: u, error: false });
+    setState({ k, url: null, error: null });
+    const onUrl = (u: string) => alive && setState({ k, url: u, error: null });
     if (!listeners.has(k)) listeners.set(k, new Set());
     listeners.get(k)!.add(onUrl);
-    mediaUrl(t, variant).then(onUrl, () => alive && setState({ k, url: null, error: true }));
+    mediaUrl(t, variant).then(
+      onUrl,
+      (e: unknown) => alive && setState({ k, url: null, error: e instanceof Error ? e.message : String(e) }),
+    );
     return () => {
       alive = false;
       listeners.get(k)?.delete(onUrl);
@@ -210,5 +221,5 @@ export function useMediaUrl(t: Target | null | undefined, want: Variant): { url:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [k]);
 
-  return state.k === k ? { url: state.url, error: state.error } : { url: urls.get(k) ?? null, error: false };
+  return state.k === k ? { url: state.url, error: state.error } : { url: urls.get(k) ?? null, error: null };
 }

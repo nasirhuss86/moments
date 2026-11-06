@@ -606,10 +606,12 @@ function Slide({
   const wantOrig = active && !photo.isVideo && scale > 1.6 && BROWSER_IMAGE.test(photo.mimeType);
   const orig = useMediaUrl(wantOrig || (active && photo.isVideo) ? photo : null, 'orig');
   const [hiLoaded, setHiLoaded] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const hi = orig.url ?? preview.url;
 
   useEffect(() => {
     setHiLoaded(false);
+    setVideoFailed(false);
   }, [photo.id, hi]);
 
   const style: React.CSSProperties = {
@@ -623,7 +625,7 @@ function Slide({
 
   const status = (text: string, spin = true) => (
     <div className="absolute inset-0 flex items-center justify-center">
-      <span className="glass glass-dark h-9 gap-2 px-4 text-[13px] font-medium">
+      <span className="glass glass-dark min-h-9 max-w-[90%] flex-wrap justify-center gap-2 px-4 py-2 text-center text-[13px] font-medium">
         {spin ? <Loader2 size={15} className="animate-spin" /> : <CloudCog size={15} />}
         {text}
       </span>
@@ -641,11 +643,13 @@ function Slide({
             poster={thumb.url ?? undefined}
             title={photo.title}
             autoPlay={active}
+            onError={() => setVideoFailed(true)}
             className="relative size-full rounded-sm bg-black object-contain"
           />
         )}
         {active && !orig.url && !orig.error && status(processing ? 'Still processing…' : 'Decrypting video…')}
-        {active && orig.error && status('Couldn’t load this video', false)}
+        {active && orig.error && status('Couldn’t load this video: ' + orig.error, false)}
+        {active && videoFailed && status('Your browser can’t play this video. Download the original.', false)}
       </div>
     );
   }

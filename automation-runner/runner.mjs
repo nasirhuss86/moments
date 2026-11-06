@@ -72,6 +72,10 @@ async function uploadRequest(path, apiKey, options = {}) {
   return payload;
 }
 
+function processDiagnostic(output) {
+  const lines = output.split(/\r?\n/).filter(Boolean);
+  return [...lines].reverse().find((line) => /\b(?:ERROR|FATAL)\b/i.test(line)) || lines.at(-1) || '';
+}
 function runProcess(command, args, { cwd, onLine } = {}) {
   return new Promise((resolveProcess, reject) => {
     const child = spawn(command, args, { cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -92,7 +96,7 @@ function runProcess(command, args, { cwd, onLine } = {}) {
     child.on('close', (code) => {
       if (pending) onLine?.(pending);
       if (code === 0) resolveProcess(output);
-      else reject(new Error(`${command} exited with code ${code ?? 'unknown'}${output ? `: ${output.slice(-1200)}` : ''}`));
+      else reject(new Error(`${command} exited with code ${code ?? 'unknown'}${output ? `: ${processDiagnostic(output)}` : ''}`));
     });
   });
 }
@@ -167,7 +171,7 @@ async function downloadJob(job, dir, cookiePath, report) {
     } });
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
-    const args = ['--newline', '--no-warnings', '--no-part', '--no-cache-dir', '--progress', '--output', output];
+    const args = ['--newline', '--no-part', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--output', output];
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
 
