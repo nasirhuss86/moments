@@ -11,9 +11,9 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
 [[d1_databases]]
-binding = "DB"
+binding = "moments"
 database_name = "moments"
-database_id = "00000000-0000-0000-0000-000000000000" # replace with `wrangler d1 create moments` output before deploying
+database_id = "a57c4c39-6bd5-4ded-a7b7-b8ba59bb3e5e"
 migrations_dir = "migrations"
 
 [vars]
