@@ -119,6 +119,26 @@ items.get('/items', async (c) => {
   return c.json({ items: list.map(itemJson), next: list.length === limit && last ? `${last.created_at}:${last.id}` : null });
 });
 
+items.get('/items/changes', async (c) => {
+  const cursor = c.req.query('cursor') ?? '';
+  const limit = Math.max(1, Math.min(1000, Number(c.req.query('limit')) || 500));
+  const [time, id] = cursor ? cursor.split(':') : ['0', ''];
+  const updatedAt = Number(time) || 0;
+  const rows = id
+    ? await c.env.DB.prepare(
+        'SELECT * FROM items WHERE owner_id = ? AND (updated_at > ? OR (updated_at = ? AND id > ?)) ORDER BY updated_at, id LIMIT ?',
+      )
+        .bind(c.get('userId'), updatedAt, updatedAt, id, limit)
+        .all<ItemRow>()
+    : await c.env.DB.prepare(
+        'SELECT * FROM items WHERE owner_id = ? AND updated_at >= ? ORDER BY updated_at, id LIMIT ?',
+      )
+        .bind(c.get('userId'), updatedAt, limit)
+        .all<ItemRow>();
+  const list = rows.results;
+  const last = list[list.length - 1];
+  return c.json({ items: list.map(itemJson), next: list.length === limit && last ? String(last.updated_at) + ':' + last.id : null });
+});
 items.post('/items', async (c) => {
   const b = await body<{ id?: string; kind: string; encMeta: string; wrappedKey: string; size: number; contentHash?: string; parts: Record<Variant, number> }>(c);
   if (!['photo', 'video', 'file'].includes(b.kind)) fail(400, 'Invalid kind');

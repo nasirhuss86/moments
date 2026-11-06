@@ -43,6 +43,27 @@ interface AlbumRow {
 const iso = (t: number) => new Date(t).toISOString();
 /** Decrypted metadata by item id, kept so edits can be re-encrypted. */
 const metaById = new Map<string, ItemMeta>();
+let libraryCursor = '0:';
+let libraryGeneration = 0;
+let changesInFlight: Promise<void> | null = null;
+let changesRequested = false;
+const libraryChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('moments-library');
+
+function rowCursor(row: Pick<ItemRow, 'id' | 'createdAt' | 'updatedAt'>) {
+  return String(row.updatedAt ?? row.createdAt) + ':';
+}
+
+function compareCursor(a: string, b: string) {
+  return (Number(a.split(':')[0]) || 0) - (Number(b.split(':')[0]) || 0);
+}
+
+function mergeById<T extends { id: string }>(current: T[], changed: T[]) {
+  if (!changed.length) return current;
+  const byId = new Map(changed.map((item) => [item.id, item]));
+  const existingIds = new Set(current.map((item) => item.id));
+  return [...changed.filter((item) => !existingIds.has(item.id)), ...current.map((item) => byId.get(item.id) ?? item)];
+}
+
 
 export function toPhoto(row: Pick<ItemRow, 'id' | 'kind' | 'size' | 'parts' | 'createdAt'> & Partial<ItemRow>, meta: ItemMeta, access: Access): Photo {
   return {
@@ -148,6 +169,7 @@ interface LibraryState {
   albums: Album[];
 
   load: () => Promise<void>;
+  refreshChanges: () => Promise<void>;
   reset: () => void;
   refreshAlbums: () => Promise<void>;
   addUploaded: (row: ItemRow, meta: ItemMeta) => void;
@@ -217,6 +239,10 @@ export const useLibrary = create<LibraryState>()((set, get_) => {
           rows.push(...page.items);
           cursor = page.next;
         }
+        libraryCursor = rows.reduce((cursor, row) => {
+          const next = rowCursor(row);
+          return compareCursor(next, cursor) > 0 ? next : cursor;
+        }, '0:');
         const ready = rows.filter((r) => r.status === 'ready');
         const opened = await inBatches(ready, 200, async (r) => [r, await openItem(r, r.wrappedKey, vault, { type: 'own' })] as const);
         const photos: Photo[] = [];
@@ -237,8 +263,61 @@ export const useLibrary = create<LibraryState>()((set, get_) => {
       }
     },
 
+    refreshChanges: () => {
+      if (!get_().loaded) return Promise.resolve();
+      if (changesInFlight) {
+        changesRequested = true;
+        return changesInFlight;
+      }
+      const generation = libraryGeneration;
+      changesInFlight = (async () => {
+        do {
+          changesRequested = false;
+          let cursor = libraryCursor;
+          let latestCursor = libraryCursor;
+          while (generation === libraryGeneration) {
+            const page = await get<{ items: ItemRow[]; next: string | null }>(
+              '/items/changes?limit=1000&cursor=' + encodeURIComponent(cursor),
+            );
+            if (!page.items.length) break;
+            const ready = page.items.filter((row) => row.status === 'ready');
+            const opened = await inBatches(ready, 200, async (row) => [row, await openItem(row, row.wrappedKey, keystore.vault(), { type: 'own' })] as const);
+            if (generation !== libraryGeneration) return;
+            const photos: Photo[] = [];
+            const files: LibraryFile[] = [];
+            for (const [row, meta] of opened) {
+              if (!meta) continue;
+              metaById.set(row.id, meta);
+              if (row.kind === 'file') files.push(toFile(row, meta));
+              else photos.push(toPhoto(row, meta, { type: 'own' }));
+            }
+            const state = get_();
+            set({ photos: mergeById(state.photos, photos), files: mergeById(state.files, files) });
+            const last = page.items[page.items.length - 1];
+            if (last) {
+              cursor = String(last.updatedAt ?? last.createdAt) + ':' + last.id;
+              const boundary = rowCursor(last);
+              if (compareCursor(boundary, latestCursor) > 0) latestCursor = boundary;
+            }
+            if (!page.next) break;
+            cursor = page.next;
+          }
+          if (compareCursor(latestCursor, libraryCursor) > 0) libraryCursor = latestCursor;
+        } while (changesRequested && generation === libraryGeneration);
+      })().finally(() => {
+        if (generation === libraryGeneration) {
+          changesInFlight = null;
+          changesRequested = false;
+        }
+      });
+      return changesInFlight;
+    },
     reset: () => {
       metaById.clear();
+      libraryCursor = '0:';
+      libraryGeneration++;
+      changesInFlight = null;
+      changesRequested = false;
       set({ loaded: false, error: null, photos: [], files: [], albums: [] });
     },
 
@@ -250,11 +329,13 @@ export const useLibrary = create<LibraryState>()((set, get_) => {
 
     addUploaded: (row, meta) => {
       metaById.set(row.id, meta);
+      const next = rowCursor(row);
+      if (compareCursor(next, libraryCursor) > 0) libraryCursor = next;
       if (row.kind === 'file') set((s) => ({ files: [toFile(row, meta), ...s.files] }));
       else set((s) => ({ photos: [toPhoto(row, meta, { type: 'own' }), ...s.photos] }));
       refreshUsage();
+      libraryChannel?.postMessage('changed');
     },
-
     toggleFavorite: (id) => {
       const p = get_().photos.find((x) => x.id === id);
       if (!p) return;
@@ -372,3 +453,20 @@ export const useLibrary = create<LibraryState>()((set, get_) => {
 });
 
 export const byTakenDesc = (a: Photo, b: Photo) => b.takenAt.localeCompare(a.takenAt);
+
+export function listenForLibraryChanges() {
+  const refresh = () => {
+    if (document.visibilityState === 'visible') void useLibrary.getState().refreshChanges().catch(() => {});
+  };
+  const onMessage = (event: MessageEvent) => {
+    if (event.data === 'changed') refresh();
+  };
+  libraryChannel?.addEventListener('message', onMessage);
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('focus', refresh);
+  return () => {
+    libraryChannel?.removeEventListener('message', onMessage);
+    document.removeEventListener('visibilitychange', refresh);
+    window.removeEventListener('focus', refresh);
+  };
+}

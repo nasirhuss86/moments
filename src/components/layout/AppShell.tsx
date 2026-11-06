@@ -17,7 +17,7 @@ import { ShareSheet } from '../sharing/ShareSheet';
 import { Slideshow } from '../photo-viewer/Slideshow';
 import { FilePreview } from '../files/FilePreview';
 import { useSession } from '../../stores/session';
-import { useLibrary } from '../../stores/library';
+import { listenForLibraryChanges, useLibrary } from '../../stores/library';
 import { useProcessing } from '../../stores/processing';
 import { useMaintenance } from '../../stores/maintenance';
 import { Logo } from '../ui/Logo';
@@ -29,10 +29,12 @@ export function AppShell() {
 
   useEffect(() => {
     if (status !== 'ready') return;
+    const stopLibrarySync = listenForLibraryChanges();
     void useLibrary.getState().load();
     useProcessing.getState().start();
     const stopMaintenance = useMaintenance.getState().start();
     return () => {
+      stopLibrarySync();
       stopMaintenance();
       useProcessing.getState().stop();
       useLibrary.getState().reset();
@@ -56,13 +58,17 @@ export function Splash() {
 }
 
 function Shell() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const libraryLoaded = useLibrary((s) => s.loaded);
   const selecting = useUi((s) => s.selecting || s.selection.size > 0);
   const setAddSheetOpen = useUi((s) => s.setAddSheetOpen);
   const heroPage = pathname === '/';
   const desktop = useIsDesktop();
   const [card, setCard] = useState<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (libraryLoaded) void useLibrary.getState().refreshChanges().catch(() => {});
+  }, [pathname, search, libraryLoaded]);
   // The card scrolls on its own, so reset it on navigation like the browser does for the window.
   useEffect(() => {
     if (card) card.scrollTop = 0;
