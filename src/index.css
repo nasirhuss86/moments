@@ -1,0 +1,647 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   TOKENS
+   ========================================================================== */
+:root {
+  --bg: #fafafe;
+  --sidebar: #f4f3fc;
+  --surface: #ffffff;
+  --surface-2: #f2f1f8;
+  --surface-3: #e9e8f2;
+  --primary: #4938f5;
+  --primary-hover: #3928de;
+  --primary-soft: #ebe8fe;
+  --primary-soft-fg: #3f2fe6;
+  --fg: #171727;
+  --muted: #77778b;
+  --subtle: #a3a3b5;
+  --border: #ebeaf2;
+  --skeleton: #eeedf5;
+  --danger: #e5484d;
+  --scrim: rgb(14 14 26 / 0.34);
+
+  /* Glass */
+  --glass-tint: rgb(255 255 255 / 0.62);
+  --glass-tint-hover: rgb(255 255 255 / 0.8);
+  --glass-surface: rgb(255 255 255 / 0.9);
+  --glass-hairline: rgb(23 23 39 / 0.06);
+  --rim-hi: rgb(255 255 255 / 0.95);
+  --rim-lo: rgb(255 255 255 / 0.55);
+  --rim-drop: rgb(30 26 80 / 0.07);
+  --rim-drop-deep: rgb(30 26 80 / 0.12);
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #111116;
+  --sidebar: #17171f;
+  --surface: #1d1d27;
+  --surface-2: #1f1f29;
+  --surface-3: #2a2935;
+  --primary: #8275ff;
+  --primary-hover: #9488ff;
+  --primary-soft: rgb(130 117 255 / 0.16);
+  --primary-soft-fg: #b3aaff;
+  --fg: #f5f5fa;
+  --muted: #a2a1b2;
+  --subtle: #6f6e80;
+  --border: #2a2935;
+  --skeleton: #1f1f2a;
+  --danger: #ff6369;
+  --scrim: rgb(0 0 0 / 0.55);
+
+  --glass-tint: rgb(255 255 255 / 0.06);
+  --glass-tint-hover: rgb(255 255 255 / 0.1);
+  --glass-surface: rgb(30 30 41 / 0.9);
+  --glass-hairline: rgb(255 255 255 / 0.07);
+  --rim-hi: rgb(255 255 255 / 0.32);
+  --rim-lo: rgb(255 255 255 / 0.1);
+  --rim-drop: rgb(0 0 0 / 0.35);
+  --rim-drop-deep: rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-fg: var(--primary-soft-fg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--border);
+  --color-skeleton: var(--skeleton);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-sans);
+  --ease-out-soft: var(--ease);
+}
+
+/* ==========================================================================
+   BASE
+   ========================================================================== */
+@layer base {
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+button {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* Thin, arrowless, auto-hiding scrollbars (like macOS / iOS).
+   The thumb is invisible until the element is scrolled; `.is-scrolling` is
+   added while scrolling (see hooks/useAutoHideScrollbars) or when the pointer
+   is over the thumb. Chromium/Safari use ::-webkit-scrollbar (setting
+   scrollbar-width there would bring the arrow buttons back on Windows);
+   Firefox gets the standard properties. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .is-scrolling {
+    scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+  }
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+.is-scrolling::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 38%, transparent);
+}
+::-webkit-scrollbar-thumb:hover,
+.is-scrolling::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+/* Keep the thumb clear of the content card's rounded corners. */
+.card-scroll::-webkit-scrollbar-track {
+  margin-block: 22px;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.theme-transition,
+.theme-transition *,
+.theme-transition *::before,
+.theme-transition *::after {
+  transition: background-color 280ms ease, border-color 280ms ease, color 280ms ease, fill 280ms ease !important;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+}
+
+/* ==========================================================================
+   LIQUID GLASS CONTROLS
+   Same anatomy as the apple-notes-web liquid buttons:
+     ::before = lens  (backdrop blur + tint)
+     ::after  = rim   (stacked inset caustic highlights + soft drop)
+   Content sits above both thanks to `isolation: isolate` + negative z-index.
+   ========================================================================== */
+@layer components {
+.glass {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  border-radius: 999px;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 260ms var(--ease), color 160ms ease, opacity 160ms ease;
+}
+
+.glass::before,
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: background 200ms ease, box-shadow 260ms var(--ease);
+}
+
+.glass::before {
+  background: var(--glass-tint);
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+}
+
+.glass::after {
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-hairline),
+    inset 2.5px 2.5px 0.5px -2.5px var(--rim-hi),
+    inset -2.5px -2.5px 0.5px -2.5px var(--rim-hi),
+    inset 1px 1px 1px -0.5px var(--rim-lo),
+    inset -1px -1px 1px -0.5px var(--rim-lo),
+    inset 0 0 6px 4px rgb(255 255 255 / 0.08),
+    0 1px 2px var(--rim-drop),
+    0 4px 14px -6px var(--rim-drop-deep);
+}
+
+@media (hover: hover) {
+  .glass:hover:not(:disabled)::before {
+    background: var(--glass-tint-hover);
+  }
+  .glass:hover:not(:disabled)::after {
+    box-shadow:
+      inset 0 0 0 0.5px var(--glass-hairline),
+      inset 2.5px 2.5px 0.5px -2.5px var(--rim-hi),
+      inset -2.5px -2.5px 0.5px -2.5px var(--rim-hi),
+      inset 1px 1px 1px -0.5px var(--rim-lo),
+      inset -1px -1px 1px -0.5px var(--rim-lo),
+      inset 0 0 7px 5px rgb(255 255 255 / 0.12),
+      0 2px 4px var(--rim-drop),
+      0 8px 20px -8px var(--rim-drop-deep);
+  }
+}
+
+.glass:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.glass:disabled {
+  opacity: 0.45;
+}
+
+/* Primary — indigo lens, white label */
+.glass-primary {
+  color: #fff;
+}
+.glass-primary::before {
+  background: radial-gradient(130% 130% at 50% 0%, #7a6dff 0%, #4938f5 48%, #3626d8 100%);
+}
+.dark .glass-primary::before {
+  background: radial-gradient(130% 130% at 50% 0%, #9186ff 0%, #6d60f3 50%, #5546df 100%);
+}
+.glass-primary::after {
+  box-shadow:
+    inset 2.5px 2.5px 0.5px -2.5px rgb(255 255 255 / 0.75),
+    inset -2.5px -2.5px 0.5px -2.5px rgb(255 255 255 / 0.55),
+    inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.55),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.25),
+    inset 0 0 8px 2px rgb(255 255 255 / 0.1),
+    0 1px 2px rgb(73 56 245 / 0.25),
+    0 6px 18px -6px rgb(73 56 245 / 0.55);
+}
+@media (hover: hover) {
+  .glass-primary:hover:not(:disabled)::before {
+    background: radial-gradient(130% 130% at 50% 0%, #8478ff 0%, #4f3ef7 48%, #3020d0 100%);
+  }
+  .dark .glass-primary:hover:not(:disabled)::before {
+    background: radial-gradient(130% 130% at 50% 0%, #9d93ff 0%, #786bf7 50%, #5f50e6 100%);
+  }
+  .glass-primary:hover:not(:disabled)::after {
+    box-shadow:
+      inset 2.5px 2.5px 0.5px -2.5px rgb(255 255 255 / 0.8),
+      inset -2.5px -2.5px 0.5px -2.5px rgb(255 255 255 / 0.6),
+      inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.6),
+      inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.3),
+      inset 0 0 8px 2px rgb(255 255 255 / 0.12),
+      0 2px 4px rgb(73 56 245 / 0.3),
+      0 10px 24px -8px rgb(73 56 245 / 0.65);
+  }
+}
+
+/* Selected / active — soft lavender lens, indigo label */
+.glass-active {
+  color: var(--primary-soft-fg);
+  font-weight: 600;
+}
+.glass-active::before,
+.glass-active:hover::before {
+  background: var(--primary-soft) !important;
+}
+.glass-active::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent),
+    inset 2px 2px 0.5px -2px rgb(255 255 255 / 0.7),
+    inset -2px -2px 0.5px -2px rgb(255 255 255 / 0.4),
+    0 1px 2px var(--rim-drop) !important;
+}
+
+/* Danger */
+.glass-danger {
+  color: #fff;
+}
+.glass-danger::before {
+  background: radial-gradient(130% 130% at 50% 0%, #ff7a7f 0%, #e5484d 55%, #c9353a 100%);
+}
+.glass-danger::after {
+  box-shadow:
+    inset 2.5px 2.5px 0.5px -2.5px rgb(255 255 255 / 0.7),
+    inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.45),
+    0 1px 2px rgb(229 72 77 / 0.25),
+    0 6px 18px -6px rgb(229 72 77 / 0.5);
+}
+
+/* Over photography (viewer, tiles) — smoky lens, white label */
+.glass-dark {
+  color: #fff;
+}
+.glass-dark::before {
+  background: rgb(18 18 26 / 0.38);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+.glass-dark::after {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    inset 2.5px 2.5px 0.5px -2.5px rgb(255 255 255 / 0.55),
+    inset -2.5px -2.5px 0.5px -2.5px rgb(255 255 255 / 0.3),
+    inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.25),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.12),
+    0 4px 16px -4px rgb(0 0 0 / 0.4);
+}
+@media (hover: hover) {
+  .glass-dark:hover:not(:disabled)::before {
+    background: rgb(40 40 54 / 0.5);
+  }
+}
+.glass-dark.is-on {
+  color: #fff;
+}
+.glass-dark.is-on::before {
+  background: rgb(255 255 255 / 0.22);
+}
+
+/* Plain, chromeless icon button used inside bars */
+.ghost {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  transition: background-color 160ms ease, color 160ms ease, transform 220ms var(--ease);
+}
+@media (hover: hover) {
+  .ghost:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+}
+.ghost:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* ==========================================================================
+   GLASS SURFACES (menus, dialogs, sheets, docks, panels)
+   ========================================================================== */
+.glass-surface {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-surface);
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-hairline),
+    inset 0 1px 0 0 var(--rim-hi),
+    0 1px 3px var(--rim-drop),
+    0 24px 60px -16px var(--rim-drop-deep),
+    0 12px 28px -12px var(--rim-drop);
+}
+.dark .glass-surface {
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.08),
+    0 24px 60px -12px rgb(0 0 0 / 0.6);
+}
+
+/* Solid, opaque dialog surface — readable over anything */
+.sheet-surface {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 0.5px var(--glass-hairline),
+    0 1px 3px var(--rim-drop),
+    0 32px 80px -24px rgb(30 26 80 / 0.28);
+}
+.dark .sheet-surface {
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.08),
+    0 32px 80px -16px rgb(0 0 0 / 0.7);
+}
+
+}
+
+/* ==========================================================================
+   MOTION
+   ========================================================================== */
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+}
+@keyframes pop-out {
+  to { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes sheet-in {
+  from { transform: translateY(100%); }
+}
+@keyframes sheet-out {
+  to { transform: translateY(100%); }
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes layout-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.995); }
+}
+@keyframes kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.anim-fade-in { animation: fade-in 180ms ease both; }
+.anim-fade-out { animation: fade-out 160ms ease both; }
+.anim-pop-in { animation: pop-in 240ms var(--ease) both; }
+.anim-pop-out { animation: pop-out 160ms ease both; }
+.anim-sheet-in { animation: sheet-in 340ms var(--ease) both; }
+.anim-sheet-out { animation: sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+.anim-menu-in { animation: menu-in 180ms var(--ease) both; }
+.anim-rise-in { animation: rise-in 320ms var(--ease) both; }
+.anim-page { animation: rise-in 360ms var(--ease) both; }
+.anim-layout-in { animation: layout-in 340ms var(--ease) both; }
+
+@layer components {
+.skeleton {
+  background-color: var(--skeleton);
+  background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 100%);
+  background-size: 400px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.img-fade {
+  opacity: 0;
+  transition: opacity 380ms ease, transform 520ms var(--ease);
+}
+.img-fade.is-loaded {
+  opacity: 1;
+}
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ==========================================================================
+   FORM CONTROLS
+   ========================================================================== */
+@layer components {
+.input {
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface-2);
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  outline: none;
+  transition: box-shadow 160ms ease, background-color 160ms ease;
+}
+.input::placeholder {
+  color: var(--subtle);
+  font-weight: 500;
+}
+.input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--primary), 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.search-field {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition: box-shadow 180ms ease, background-color 180ms ease;
+}
+.search-field:focus-within {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 55%, transparent), 0 0 0 4px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+}
+
+/* ==========================================================================
+   MAP PINS
+   ========================================================================== */
+.moments-pin {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 6px 18px -4px rgb(20 16 60 / 0.4), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  cursor: pointer;
+  transition: transform 200ms var(--ease);
+}
+.moments-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #fff;
+  transform: translateX(-50%) rotate(45deg);
+}
+.moments-pin:hover {
+  transform: scale(1.08);
+}
+.moments-pin-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 13px;
+  background: var(--skeleton) center / cover no-repeat;
+}
+.moments-pin-count {
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font: 700 11px/22px var(--font-sans);
+  text-align: center;
+  box-shadow: 0 0 0 2px #fff;
+}
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--surface-2);
+}
+/* Tailwind's image reset (max-width/height) breaks Leaflet's tile grid and leaves seams. */
+.leaflet-container img,
+.leaflet-container .leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.7);
+}
+.dark .leaflet-control-zoom a,
+.dark .leaflet-control-attribution {
+  background: rgb(30 30 41 / 0.9) !important;
+  color: var(--fg) !important;
+}
+.dark .leaflet-control-attribution a {
+  color: var(--primary-soft-fg) !important;
+}
+
+/* ==========================================================================
+   FILE PREVIEWS
+   ========================================================================== */
+.md-preview { color: var(--fg); font-size: 15px; line-height: 1.7; }
+.md-preview h1, .md-preview h2, .md-preview h3, .md-preview h4 { font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; margin: 1.4em 0 0.5em; }
+.md-preview h1 { font-size: 1.9em; }
+.md-preview h2 { font-size: 1.45em; }
+.md-preview h3 { font-size: 1.2em; }
+.md-preview p, .md-preview ul, .md-preview ol, .md-preview blockquote, .md-preview pre { margin: 0.7em 0; }
+.md-preview ul { list-style: disc; padding-left: 1.4em; }
+.md-preview ol { list-style: decimal; padding-left: 1.4em; }
+.md-preview a { color: var(--primary); text-decoration: underline; }
+.md-preview code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--surface-2); padding: 0.12em 0.4em; border-radius: 6px; }
+.md-preview pre { background: var(--surface-2); padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
+.md-preview pre code { background: none; padding: 0; }
+.md-preview blockquote { border-left: 3px solid var(--primary-soft); padding-left: 1em; color: var(--muted); }
+.md-preview hr { border: 0; border-top: 1px solid var(--border); margin: 1.6em 0; }
+.docx-host .docx-wrapper { background: transparent !important; padding: 24px 12px !important; }
+.docx-host .docx-wrapper > section.docx { box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.35) !important; margin-bottom: 20px !important; }

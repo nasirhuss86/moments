@@ -1,0 +1,444 @@
+import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { lookup } from 'node:dns/promises';
+
+const apiUrl = (process.env.AUTOMATION_API_URL || '').replace(/\/$/, '');
+const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
+const dataDir = resolve(process.env.AUTOMATION_DATA_DIR || '/data');
+const pollMs = Math.max(1000, Number(process.env.AUTOMATION_POLL_MS) || 5000);
+const runnerId = `runner_${randomUUID().replaceAll('-', '')}`;
+const partSize = 16 * 1024 * 1024;
+const encoder = new TextEncoder();
+
+if (!apiUrl || !runnerToken) {
+  console.error('Set AUTOMATION_API_URL and AUTOMATION_RUNNER_TOKEN before starting the runner.');
+  process.exit(1);
+}
+
+const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+function isPrivateAddress(address) {
+  const value = address.toLowerCase();
+  if (value === '::1' || value.startsWith('fe80:') || value.startsWith('fc') || value.startsWith('fd')) return true;
+  if (value.startsWith('::ffff:')) return isPrivateAddress(value.slice(7));
+  const parts = value.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || parts[0] >= 224 ||
+    (parts[0] === 169 && parts[1] === 254) ||
+    (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+    (parts[0] === 192 && parts[1] === 168);
+}
+
+async function assertPublicUrl(value, allowMagnet = false) {
+  if (allowMagnet && value.toLowerCase().startsWith('magnet:?')) return;
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Only public HTTP(S) source URLs are supported.');
+  if (url.hostname === 'localhost' || url.hostname.endsWith('.localhost') || url.hostname.endsWith('.local')) throw new Error('Private network sources are blocked.');
+  const addresses = await lookup(url.hostname, { all: true, verbatim: true }).catch(() => []);
+  if (!addresses.length || addresses.some((entry) => isPrivateAddress(entry.address))) throw new Error('The source host did not resolve to a public address.');
+}
+
+async function workerRequest(path, options = {}) {
+  const response = await fetch(`${apiUrl}/api${path}`, {
+    ...options,
+    headers: {
+      'x-moments': '1',
+      'x-automation-runner-token': runnerToken,
+      'x-automation-runner-id': runnerId,
+      ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...options.headers,
+    },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Moments returned ${response.status}`);
+  return payload;
+}
+
+async function uploadRequest(path, apiKey, options = {}) {
+  const response = await fetch(`${apiUrl}/api/v1${path}`, {
+    ...options,
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...options.headers,
+    },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Moments upload returned ${response.status}`);
+  return payload;
+}
+
+function runProcess(command, args, { cwd, onLine } = {}) {
+  return new Promise((resolveProcess, reject) => {
+    const child = spawn(command, args, { cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let output = '';
+    let pending = '';
+    const consume = (chunk) => {
+      pending += chunk.toString();
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() || '';
+      for (const line of lines) {
+        output = `${output}${line}\n`.slice(-12000);
+        onLine?.(line);
+      }
+    };
+    child.stdout.on('data', consume);
+    child.stderr.on('data', consume);
+    child.on('error', (error) => reject(new Error(`Could not start ${command}: ${error.message}`)));
+    child.on('close', (code) => {
+      if (pending) onLine?.(pending);
+      if (code === 0) resolveProcess(output);
+      else reject(new Error(`${command} exited with code ${code ?? 'unknown'}${output ? `: ${output.slice(-1200)}` : ''}`));
+    });
+  });
+}
+
+function cleanName(value) {
+  return basename(String(value).replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_')).slice(0, 220) || 'download.bin';
+}
+
+async function listFiles(root, current = root) {
+  const entries = await readdir(current, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || entry.name.startsWith('.') || entry.name === 'cookies.txt') continue;
+    const path = join(current, entry.name);
+    if (entry.isDirectory()) files.push(...await listFiles(root, path));
+    else if (entry.isFile() && !/\.(info\.json|aria2|part|ytdl)$/i.test(entry.name)) files.push(path);
+    if (files.length > 500) throw new Error('This job produced more than 500 files. Split it into smaller jobs.');
+  }
+  return files;
+}
+
+function mimeFor(path) {
+  const ext = extname(path).toLowerCase();
+  return ({
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg',
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.srt': 'text/plain', '.vtt': 'text/vtt',
+  })[ext] || 'application/octet-stream';
+}
+
+async function downloadDirect(job, dir, report) {
+  await assertPublicUrl(job.sourceUrl);
+  const response = await fetch(job.sourceUrl, { redirect: 'follow' });
+  if (!response.ok || !response.body) throw new Error(`Source download failed (${response.status})`);
+  const disposition = response.headers.get('content-disposition') || '';
+  const nameMatch = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
+  const fromUrl = decodeURIComponent(new URL(job.sourceUrl).pathname.split('/').pop() || 'download.bin');
+  const name = cleanName(decodeURIComponent(nameMatch?.[1] || nameMatch?.[2] || fromUrl));
+  const target = join(dir, name);
+  const total = Number(response.headers.get('content-length')) || 0;
+  let received = 0;
+  const writer = createWriteStream(target, { flags: 'w', mode: 0o600 });
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > 50 * 1024 * 1024 * 1024) throw new Error('Download exceeds the 50 GB per-job limit.');
+      if (!writer.write(Buffer.from(value))) await new Promise((resolveWrite) => writer.once('drain', resolveWrite));
+      if (total) void report({ progress: Math.min(45, Math.floor(received / total * 45)), detail: `Downloaded ${Math.round(received / total * 100)}%` });
+    }
+    writer.end();
+    await new Promise((resolveEnd, rejectEnd) => { writer.once('finish', resolveEnd); writer.once('error', rejectEnd); });
+  } catch (error) {
+    writer.destroy();
+    throw error;
+  }
+  return target;
+}
+
+async function downloadJob(job, dir, cookiePath, report) {
+  await assertPublicUrl(job.sourceUrl, job.config.sourceType === 'torrent');
+  if (job.config.sourceType === 'direct') return [await downloadDirect(job, dir, report)];
+  if (job.config.sourceType === 'torrent') {
+    const args = ['--console-log-level=notice', '--summary-interval=1', '--file-allocation=none', '--max-connection-per-server=4', '--max-concurrent-downloads=1'];
+    if (cookiePath) args.push('--load-cookies', cookiePath);
+    args.push('--dir', dir, '--', job.sourceUrl);
+    await runProcess('aria2c', args, { cwd: dir, onLine: (line) => {
+      const percent = /\((\d+(?:\.\d+)?)%\)/.exec(line);
+      if (percent) void report({ progress: Math.min(45, Math.floor(Number(percent[1]) * 0.45)), detail: `Downloading torrent ${percent[1]}%` });
+    } });
+  } else {
+    const output = join(dir, '%(id)s.%(ext)s');
+    const args = ['--newline', '--no-warnings', '--no-part', '--no-cache-dir', '--progress', '--output', output];
+    if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
+    else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
+
+    if (job.config.embedMetadata) args.push('--embed-metadata');
+    if (job.config.includeSubtitles) args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'all', '--sub-format', 'srt');
+    if (cookiePath) args.push('--cookies', cookiePath);
+    args.push('--', job.sourceUrl);
+    const reportDownloadProgress = (line) => {
+      const percent = /(?:download:)?\s*(\d{1,3}(?:\.\d+)?)%/.exec(line);
+      if (percent) void report({ progress: Math.min(45, Math.floor(Number(percent[1]) * 0.45)), detail: 'Downloading ' + percent[1] + '%' });
+    };
+    try {
+      await runProcess('yt-dlp', args, { cwd: dir, onLine: reportDownloadProgress });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!job.config.includeSubtitles || !message.includes('Unable to download video subtitles')) throw error;
+      for (const file of await listFiles(dir).catch(() => [])) {
+        if (/\.(srt|vtt)$/i.test(file)) await rm(file, { force: true });
+      }
+      const fallbackArgs = args.slice();
+      for (const flag of ['--write-subs', '--write-auto-subs']) {
+        const index = fallbackArgs.indexOf(flag);
+        if (index >= 0) fallbackArgs.splice(index, 1);
+      }
+      for (const flag of ['--sub-langs', '--sub-format']) {
+        const index = fallbackArgs.indexOf(flag);
+        if (index >= 0) fallbackArgs.splice(index, 2);
+      }
+      console.warn('[' + job.id + '] Subtitle endpoint rate-limited; retrying the media download without subtitles.');
+      await runProcess('yt-dlp', fallbackArgs, { cwd: dir, onLine: reportDownloadProgress });
+    }
+  }
+  return await listFiles(dir);
+}
+
+async function makeMp3(files, dir, report) {
+  const converted = [];
+  for (let i = 0; i < files.length; i++) {
+    const source = files[i];
+    if (!/^\.(mp4|mkv|webm|mov|avi|m4a|aac|wav|flac|ogg|opus)$/i.test(extname(source))) {
+      if (/^\.(mp3)$/i.test(extname(source))) converted.push(source);
+      continue;
+    }
+    const target = join(dir, `${basename(source, extname(source))}.mp3`);
+    await runProcess('ffmpeg', ['-nostdin', '-y', '-i', source, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', target], { cwd: dir });
+    converted.push(target);
+    await report({ stage: 'Convert audio', stageNum: 2, progress: 55 + Math.floor((i + 1) / files.length * 15), detail: `Converted ${i + 1}/${files.length}` });
+  }
+  return converted;
+}
+
+async function saveState(jobId, state) {
+  await workerRequest(`/automations/runner/jobs/${jobId}/state`, { method: 'PATCH', body: JSON.stringify({ state }) });
+}
+
+async function makeVideoThumbnail(filePath) {
+  const thumbnailPath = join(dirname(filePath), `.${basename(filePath)}.moments-thumb.jpg`);
+  const durationOutput = await runProcess('ffprobe', [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath,
+  ]).catch(() => '');
+  const parsedDuration = Number.parseFloat(durationOutput.trim());
+  const durationSec = Number.isFinite(parsedDuration) && parsedDuration >= 0 ? parsedDuration : undefined;
+  await runProcess('ffmpeg', [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0.5', '-i', filePath,
+    '-frames:v', '1', '-vf', 'scale=720:720:force_original_aspect_ratio=decrease', '-q:v', '4', thumbnailPath,
+  ]);
+  return { path: thumbnailPath, durationSec };
+}
+
+async function encryptAes(rawKey, data, aad) {
+  const key = await webcrypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = randomBytes(12);
+  const ciphertext = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(aad) }, key, data));
+  const result = new Uint8Array(iv.length + ciphertext.length);
+  result.set(iv);
+  result.set(ciphertext, iv.length);
+  return result;
+}
+
+async function uploadFile(job, file, state, report, index, totalFiles) {
+  const fileStat = await stat(file.path);
+  const itemKey = file.itemKey ? Buffer.from(file.itemKey, 'base64url') : randomBytes(32);
+  const partCount = Math.max(1, Math.ceil(fileStat.size / partSize));
+  const video = file.mimeType.startsWith('video/');
+  const thumbnail = video ? await makeVideoThumbnail(file.path).catch((error) => {
+    console.warn(`Could not generate a thumbnail for ${file.name}: ${error.message}`);
+    return null;
+  }) : null;
+  if (!file.itemId) {
+    const metadata = {
+      fileName: file.name,
+      title: file.metadata?.title || file.name,
+      mimeType: file.mimeType,
+      size: fileStat.size,
+      createdAt: Date.now(),
+      source: job.sourceUrl,
+      category: job.category || undefined,
+      label: job.label || undefined,
+      artist: file.metadata?.artist || file.metadata?.uploader || undefined,
+      album: file.metadata?.album || file.metadata?.playlist_title || undefined,
+      durationSec: file.metadata?.durationSec || file.metadata?.duration || thumbnail?.durationSec,
+      thumbType: thumbnail ? 'image/jpeg' : undefined,
+    };
+    const encMeta = b64u(await encryptAes(itemKey, encoder.encode(JSON.stringify(metadata)), 'meta'));
+    const result = await uploadRequest('/uploads/init', job.apiKey, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: file.name,
+        mimeType: file.mimeType,
+        size: fileStat.size,
+        rawItemKey: b64u(itemKey),
+        encMeta,
+        parts: { thumb: thumbnail ? 1 : 0, preview: 0, orig: partCount },
+      }),
+    });
+    file.itemId = result.id;
+    file.itemKey = b64u(itemKey);
+    file.size = fileStat.size;
+    await saveState(job.id, state);
+  }
+  const current = await uploadRequest(`/uploads/${file.itemId}/parts`, job.apiKey);
+  if (!current.ready) {
+    const completed = new Set(current.parts || []);
+    const completedThumbs = new Set(current.variants?.thumb || []);
+    if (thumbnail && current.expected?.thumb > 0 && !completedThumbs.has(0)) {
+      const thumbBytes = await readFile(thumbnail.path);
+      const ciphertext = await encryptAes(itemKey, thumbBytes, 'thumb:0');
+      const digest = createHash('sha256').update(ciphertext).digest('hex');
+      await uploadRequest(`/uploads/${file.itemId}/thumb/0`, job.apiKey, {
+        method: 'PUT',
+        body: ciphertext,
+        headers: { 'content-type': 'application/octet-stream', 'x-content-sha256': digest },
+      });
+    }
+    const fs = await import('node:fs/promises');
+    const handle = await fs.open(file.path, 'r');
+    try {
+      for (let part = 0; part < partCount; part++) {
+        if (completed.has(part)) continue;
+        const start = part * partSize;
+        const length = Math.min(partSize, fileStat.size - start);
+        const plain = Buffer.allocUnsafe(length);
+        const read = await handle.read(plain, 0, length, start);
+        if (read.bytesRead !== length) throw new Error(`Could not read ${file.name} part ${part + 1}`);
+        const ciphertext = await encryptAes(itemKey, plain, `orig:${part}`);
+        const digest = createHash('sha256').update(ciphertext).digest('hex');
+        await uploadRequest(`/uploads/${file.itemId}/${part}`, job.apiKey, {
+          method: 'PUT',
+          body: ciphertext,
+          headers: { 'content-type': 'application/octet-stream', 'x-content-sha256': digest },
+        });
+        const pct = Math.floor(((index + (part + 1) / partCount) / totalFiles) * 100);
+        await report({ stage: 'Upload to Moments', stageNum: job.totalStages, progress: 75 + Math.floor(pct * 0.25), uploadPct: Math.floor((part + 1) / partCount * 100), detail: `Uploading ${file.name} (${part + 1}/${partCount})` });
+      }
+    } finally {
+      await handle.close();
+    }
+    await uploadRequest(`/uploads/${file.itemId}/complete`, job.apiKey, { method: 'POST', body: '{}' });
+  }
+  file.uploaded = true;
+  file.itemKey = undefined;
+  await saveState(job.id, state);
+  return { itemId: file.itemId, name: file.name, size: fileStat.size };
+}
+
+async function runJob(job) {
+  const dir = join(dataDir, 'jobs', job.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  await mkdir(join(dataDir, 'jobs'), { recursive: true, mode: 0o700 });
+  if (!job.resume) await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const cookiePath = job.cookiesText ? join(dir, 'cookies.txt') : null;
+  if (cookiePath) {
+    await writeFile(cookiePath, job.cookiesText, { mode: 0o600 });
+    await chmod(cookiePath, 0o600);
+  }
+
+  let state = job.resumeState && Array.isArray(job.resumeState.files) ? job.resumeState : { downloaded: false, files: [] };
+  const totalStages = job.totalStages;
+  let heartbeatInFlight = Promise.resolve();
+  const report = async (values) => {
+    heartbeatInFlight = workerRequest(`/automations/runner/jobs/${job.id}`, { method: 'PATCH', body: JSON.stringify({ ...values, totalStages }) });
+    await heartbeatInFlight;
+  };
+  const heartbeat = setInterval(() => { void report({ stage: 'Working', detail: 'Runner is processing this job' }).catch((error) => console.warn(`[${job.id}] heartbeat: ${error.message}`)); }, 20_000);
+
+  try {
+    let paths = await listFiles(dir).catch(() => []);
+    if (!state.downloaded || !paths.length) {
+      await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Starting source download' });
+      paths = await downloadJob(job, dir, cookiePath, report);
+      if (!paths.length) throw new Error('The source did not produce any files.');
+      if (job.config.outputMode === 'audio_mp3' && job.config.sourceType !== 'yt-dlp') paths = await makeMp3(paths, dir, report);
+      state = {
+        downloaded: true,
+        files: paths.map((path) => ({
+          path,
+          relativePath: relative(dir, path).split(sep).join('/'),
+          name: cleanName(basename(path)),
+          mimeType: mimeFor(path),
+          metadata: {},
+          uploaded: false,
+        })),
+      };
+      await report({ stage: job.config.outputMode === 'audio_mp3' ? 'Prepare audio' : 'Prepare files', stageNum: 2, progress: 60, detail: `${paths.length} file(s) ready` });
+      for (const file of state.files) {
+        const infoPath = `${file.path.replace(/\.[^.]+$/, '')}.info.json`;
+        try {
+          const info = JSON.parse(await readFile(infoPath, 'utf8'));
+          file.metadata = { title: info.title, artist: info.artist, uploader: info.uploader, album: info.album, playlist_title: info.playlist_title, duration: info.duration };
+        } catch { /* direct downloads and torrents may not include metadata */ }
+      }
+      if (job.config.outputMode === 'audio_mp3') await report({ stage: 'Embed metadata', stageNum: 3, progress: 70, detail: 'Metadata and artwork are ready' });
+      await saveState(job.id, state);
+    } else {
+      state.files = state.files.filter((file) => file.path && file.relativePath).map((file) => ({ ...file, path: join(dir, ...file.relativePath.split('/')) }));
+      await report({ stage: 'Resume', stageNum: Math.min(2, totalStages), progress: 60, detail: 'Resuming saved download and upload state' });
+    }
+
+    const pending = state.files.filter((file) => !file.uploaded);
+    if (!pending.length && state.files.some((file) => file.uploaded)) {
+      const results = state.files.filter((file) => file.uploaded).map(({ itemId, name, size }) => ({ itemId, name, size }));
+      await workerRequest(`/automations/runner/jobs/${job.id}/complete`, { method: 'POST', body: JSON.stringify({ results }) });
+      await rm(dir, { recursive: true, force: true });
+      return;
+    }
+    await report({ stage: 'Upload to Moments', stageNum: totalStages, progress: 75, detail: `Uploading ${pending.length} file(s)` });
+    const results = state.files.filter((file) => file.uploaded).map(({ itemId, name, size }) => ({ itemId, name, size }));
+    for (let i = 0; i < pending.length; i++) {
+      const file = pending[i];
+      if (!(await stat(file.path).catch(() => null))) throw new Error(`Saved output is missing: ${file.name}. Resume by downloading the source again.`);
+      results.push(await uploadFile(job, file, state, report, i, pending.length));
+    }
+    await workerRequest(`/automations/runner/jobs/${job.id}/complete`, { method: 'POST', body: JSON.stringify({ results }) });
+    await rm(dir, { recursive: true, force: true });
+  } finally {
+    clearInterval(heartbeat);
+    await heartbeatInFlight.catch(() => {});
+    if (cookiePath) await rm(cookiePath, { force: true }).catch(() => {});
+  }
+}
+
+async function main() {
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  console.log(`Moments automation runner ${runnerId} connected to ${apiUrl}`);
+  while (true) {
+    try {
+      const { job } = await workerRequest('/automations/runner/next');
+      if (!job) {
+        await sleep(pollMs);
+        continue;
+      }
+      console.log(`[${job.id}] started ${job.jobName} (${job.config.sourceType}/${job.config.outputMode})`);
+      try {
+        await runJob(job);
+        console.log(`[${job.id}] complete`);
+      } catch (error) {
+        console.error(`[${job.id}] failed: ${error.message}`);
+        await workerRequest(`/automations/runner/jobs/${job.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({ error: String(error.message || 'Automation failed').slice(0, 1000) }),
+        }).catch((updateError) => console.error(`[${job.id}] could not report failure: ${updateError.message}`));
+      }
+    } catch (error) {
+      console.error(`Runner poll failed: ${error.message}`);
+      await sleep(Math.max(pollMs, 10_000));
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

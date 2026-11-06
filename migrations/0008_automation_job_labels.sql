@@ -1,0 +1,2 @@
+ALTER TABLE automation_jobs ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE automation_jobs ADD COLUMN label TEXT NOT NULL DEFAULT '';

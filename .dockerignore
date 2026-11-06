@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+**/node_modules
+dist
+dist-ssr
+.wrangler
+.dev.vars*
+.env
+.env.*
+**/.env
+**/.env.*
+automation-runner/data
+automation-runner/.env
+*.log

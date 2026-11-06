@@ -1,0 +1,83 @@
+import { del, get, patch, post } from './api';
+
+export type AutomationSourceType = 'yt-dlp' | 'torrent' | 'direct';
+export type AutomationOutputMode = 'original' | 'audio_mp3' | 'video_best';
+
+export interface AutomationConfig {
+  sourceType: AutomationSourceType;
+  outputMode: AutomationOutputMode;
+  embedMetadata: boolean;
+  includeSubtitles: boolean;
+}
+
+export interface AutomationItem {
+  id: string;
+  name: string;
+  config: AutomationConfig;
+  hasCookies: boolean;
+  enabled: boolean;
+  apiKeyPrefix: string;
+  apiKeyRevoked: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AutomationJobItem {
+  id: string;
+  automationId: string;
+  automationName: string;
+  jobName: string;
+  category: string;
+  label: string;
+  sourceUrl: string;
+  resume: boolean;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  stage: string | null;
+  stageNum: number;
+  totalStages: number;
+  progress: number;
+  uploadPct: number;
+  detail: string | null;
+  results: { itemId: string; name: string; size: number }[];
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+  heartbeatAt: number | null;
+}
+
+export interface AutomationData {
+  runnerOnline: boolean;
+  automations: AutomationItem[];
+  jobs: AutomationJobItem[];
+}
+
+export const fetchAutomations = () => get<AutomationData>('/automations');
+
+export function createAutomation(input: {
+  name: string;
+  sourceType: AutomationSourceType;
+  outputMode: AutomationOutputMode;
+  embedMetadata: boolean;
+  includeSubtitles: boolean;
+  cookiesText?: string;
+  apiKey: string;
+}) {
+  return post<{ ok: boolean; automation: AutomationItem }>('/automations', input);
+}
+
+export function updateAutomation(id: string, input: {
+  name: string;
+  sourceType: AutomationSourceType;
+  outputMode: AutomationOutputMode;
+  embedMetadata: boolean;
+  includeSubtitles: boolean;
+  cookiesText?: string;
+  clearCookies?: boolean;
+}) {
+  return patch(`/automations/${id}`, input);
+}
+
+export const deleteAutomation = (id: string) => del(`/automations/${id}`);
+export const queueAutomationJob = (id: string, sourceUrl: string, jobName: string, category: string, label: string) => post(`/automations/${id}/jobs`, { sourceUrl, jobName, category, label });
+export const resumeAutomationJob = (id: string) => post(`/automations/jobs/${id}/resume`);
+export const cancelAutomationJob = (id: string) => post(`/automations/jobs/${id}/cancel`);

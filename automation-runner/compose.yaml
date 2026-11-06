@@ -1,0 +1,23 @@
+services:
+  moments-automation-runner:
+    build: .
+    user: node
+    restart: unless-stopped
+    environment:
+      AUTOMATION_API_URL: ${AUTOMATION_API_URL:?Set AUTOMATION_API_URL}
+      AUTOMATION_RUNNER_TOKEN: ${AUTOMATION_RUNNER_TOKEN:?Set the same secret in the Moments Worker}
+      AUTOMATION_DATA_DIR: /data
+      HOME: /tmp
+      TMPDIR: /tmp
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 4g
+    cpus: 2.0
