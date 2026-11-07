@@ -3,10 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownUp, ChevronRight, Clock3, CloudCog, Copy, Download, Eye, FolderUp, FileUp, Folder, FolderOpen, Heart, LayoutGrid, List, MapPin, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';
+import { useUploads } from '../stores/uploads';
 import type { LibraryFile } from '../types';
 import { cn, formatBytes, formatDate, pluralize } from '../utils/format';
 import { pickAndUpload, pickFolderAndUpload } from '../utils/pick';
 import { loadVariant } from '../services/media';
+import { extractZip } from '../services/archive';
 import { saveBlob } from '../utils/download';
 import { useProcessing } from '../stores/processing';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -58,6 +60,7 @@ export default function Library() {
   const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<LibraryFile | null>(null);
+  const [extractingId, setExtractingId] = useState<string | null>(null);
 
   const files = useMemo(() => allFiles.filter((f) => !f.deletedAt), [allFiles]);
   const folders = useMemo(() => {
@@ -109,6 +112,22 @@ export default function Library() {
     }
   };
 
+  const extract = async (f: LibraryFile) => {
+    if (extractingId) return;
+    setExtractingId(f.id);
+    toast(`Decrypting ${f.name}…`);
+    try {
+      const blob = await loadVariant({ id: f.id, access: { type: 'own' }, parts: f.parts, mimeType: f.mimeType }, 'orig');
+      const entries = await extractZip(blob);
+      const folderName = f.name.replace(/\.zip$/i, '').trim() || 'Extracted files';
+      await useUploads.getState().enqueueFolder(entries.map(({ file, path }) => ({ file, path: `${folderName}/${path}` })));
+      toast(`Queued ${pluralize(entries.length, 'file')} for upload`);
+    } catch (error) {
+      toast(`${f.name}: ${(error as Error).message || 'ZIP extraction failed'}`);
+    } finally {
+      setExtractingId(null);
+    }
+  };
   const remove = (ids: string[]) => {
     setSelected(new Set());
     void trashFiles(ids).then(() => toast(`${pluralize(ids.length, 'file')} moved to Trash`, { label: 'Undo', run: () => void restoreFiles(ids) }));
@@ -117,6 +136,7 @@ export default function Library() {
   const fileActions = (f: LibraryFile) => [
     { label: 'Preview', icon: Eye, onSelect: () => openFilePreview(visible, visible.indexOf(f)) },
     { label: 'Download', icon: Download, onSelect: () => void download([f]) },
+    ...(f.name.toLowerCase().endsWith('.zip') ? [{ label: extractingId === f.id ? 'Extracting…' : 'Extract to folder', icon: FolderOpen, disabled: Boolean(extractingId), onSelect: () => void extract(f) }] : []),
     { label: 'Rename', icon: Pencil, onSelect: () => setRenaming(f) },
     'separator' as const,
     { label: 'Move to Trash', icon: Trash2, danger: true, onSelect: () => remove([f.id]) },
