@@ -33,6 +33,21 @@
   --rim-drop: rgb(30 26 80 / 0.07);
   --rim-drop-deep: rgb(30 26 80 / 0.12);
 
+  /* Pure liquid-glass material from the Apple Pencil tool dock. */
+  --liquid-glass-tint: rgb(255 255 255 / 0.14);
+  --liquid-glass-blur: 4px;
+  --liquid-glass-saturation: 140%;
+  --liquid-glass-rim:
+    0 0 8px rgb(0 0 0 / 0.03),
+    0 2px 6px rgb(0 0 0 / 0.08),
+    inset 3px 3px 0.5px -3.5px rgb(255 255 255 / 0.09),
+    inset -3px -3px 0.5px -3.5px rgb(255 255 255 / 0.85),
+    inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.6),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.6),
+    inset 0 0 6px 6px rgb(255 255 255 / 0.12),
+    inset 0 0 2px 2px rgb(255 255 255 / 0.06),
+    0 0 12px rgb(0 0 0 / 0.15);
+
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   color-scheme: light;
@@ -64,6 +79,18 @@
   --rim-lo: rgb(255 255 255 / 0.1);
   --rim-drop: rgb(0 0 0 / 0.35);
   --rim-drop-deep: rgb(0 0 0 / 0.55);
+
+  --liquid-glass-tint: rgb(255 255 255 / 0.07);
+  --liquid-glass-rim:
+    0 0 8px rgb(0 0 0 / 0.4),
+    0 4px 12px rgb(0 0 0 / 0.55),
+    inset 3px 3px 0.5px -3.5px rgb(255 255 255 / 0.1),
+    inset -3px -3px 0.5px -3.5px rgb(255 255 255 / 0.48),
+    inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.35),
+    inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.35),
+    inset 0 0 6px 6px rgb(255 255 255 / 0.06),
+    inset 0 0 2px 2px rgb(255 255 255 / 0.1),
+    0 0 16px rgb(0 0 0 / 0.65);
   color-scheme: dark;
 }
 
@@ -206,6 +233,53 @@ button:disabled {
    Content sits above both thanks to `isolation: isolate` + negative z-index.
    ========================================================================== */
 @layer components {
+/* Hidden once-only SVG displacement filter used by .liquid-glass where supported. */
+.liquid-glass-filter-host {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/*
+ * Pure liquid-glass material: apply to any shape/container, then set its own
+ * radius, size and spacing with normal utilities (e.g. liquid-glass rounded-3xl p-4).
+ */
+.liquid-glass {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  background: transparent;
+}
+
+.liquid-glass::before,
+.liquid-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.liquid-glass::before {
+  background: var(--liquid-glass-tint);
+  backdrop-filter: blur(var(--liquid-glass-blur)) saturate(var(--liquid-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--liquid-glass-blur)) saturate(var(--liquid-glass-saturation));
+}
+
+@supports (backdrop-filter: url("#moments-liquid-glass")) {
+  .liquid-glass::before {
+    backdrop-filter: url("#moments-liquid-glass");
+    -webkit-backdrop-filter: url("#moments-liquid-glass");
+  }
+}
+
+.liquid-glass::after {
+  box-shadow: var(--liquid-glass-rim);
+}
+
 .glass {
   position: relative;
   isolation: isolate;
