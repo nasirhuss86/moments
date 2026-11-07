@@ -623,12 +623,24 @@ function Slide({
     transition: active ? 'transform 120ms ease-out' : undefined,
   };
 
-  const status = (text: string, spin = true) => (
-    <div className="absolute inset-0 flex items-center justify-center">
+  const status = (text: string, spin = true, progress?: number) => (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
       <span className="glass glass-dark min-h-9 max-w-[90%] flex-wrap justify-center gap-2 px-4 py-2 text-center text-[13px] font-medium">
         {spin ? <Loader2 size={15} className="animate-spin" /> : <CloudCog size={15} />}
         {text}
       </span>
+      {progress !== undefined && (
+        <div
+          role="progressbar"
+          aria-label="Video decryption progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress * 100)}
+          className="h-1.5 w-64 max-w-[80%] overflow-hidden rounded-full bg-white/20"
+        >
+          <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      )}
     </div>
   );
 
@@ -647,7 +659,18 @@ function Slide({
             className="relative size-full rounded-sm bg-black object-contain"
           />
         )}
-        {active && !orig.url && !orig.error && status(processing ? 'Still processing…' : 'Decrypting video…')}
+        {active && !orig.url && !orig.error && (() => {
+          const progress = orig.progress;
+          const percent = progress ? Math.round(progress.fraction * 100) : 0;
+          const label = processing
+            ? 'Still processing…'
+            : progress?.phase === 'downloading'
+              ? `Downloading part ${progress.currentPart}/${progress.totalParts} · ${percent}% decrypted`
+              : progress
+                ? `Decrypting video · ${percent}% (${progress.completedParts}/${progress.totalParts} parts)`
+                : 'Decrypting video…';
+          return status(label, true, progress?.fraction ?? 0);
+        })()}
         {active && orig.error && status('Couldn’t load this video: ' + orig.error, false)}
         {active && videoFailed && status('Your browser can’t play this video. Download the original.', false)}
       </div>

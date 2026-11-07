@@ -14,7 +14,15 @@ const MAX_PARALLEL = 6;
 const PROCESSING_RETRY_MS = 8000;
 const PROCESSING_RETRIES = 40;
 
-type Target = Pick<Photo, 'id' | 'access' | 'parts' | 'mimeType' | 'thumbType' | 'previewType'>;
+type Target = Pick<Photo, 'id' | 'access' | 'parts' | 'mimeType' | 'thumbType' | 'previewType'> & { bytes?: number };
+
+export interface MediaProgress {
+  completedParts: number;
+  totalParts: number;
+  currentPart: number;
+  fraction: number;
+  phase: 'downloading' | 'decrypting';
+}
 
 function partUrl(t: Target, variant: Variant, part: number) {
   if (t.access.type === 'share') return `/api/public/shares/${t.access.shareId}/blob/${t.id}/${variant}/${part}`;
@@ -70,16 +78,18 @@ function typeOf(t: Target, variant: Variant) {
  * AES-GCM refuses to decrypt damaged data, so a failed decrypt means that copy
  * is corrupt: report it (the server re-creates it) and read another copy.
  */
-async function fetchVerified(t: Target, key: CryptoKey, variant: Variant, part: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+async function fetchVerified(t: Target, key: CryptoKey, variant: Variant, part: number, signal?: AbortSignal, onDecrypting?: () => void): Promise<ArrayBuffer> {
   const exclude: string[] = [];
   for (;;) {
     const { data, replica } = await fetchPart(t, variant, part, signal, exclude);
     try {
+      onDecrypting?.();
       return await decryptBytes(key, data, variant + ':' + part);
     } catch {
       // Older API uploads did not authenticate the variant/part as AES-GCM AAD.
       // Match the API decryptor's compatibility path before treating a copy as corrupt.
       try {
+        onDecrypting?.();
         return await decryptBytes(key, data);
       } catch (e) {
         if (!replica || exclude.length >= 5) {
@@ -100,14 +110,22 @@ async function fetchVerified(t: Target, key: CryptoKey, variant: Variant, part: 
   }
 }
 /** Downloads and decrypts one variant of an item. */
-export async function loadVariant(t: Target, variant: Variant, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Blob> {
+export async function loadVariant(t: Target, variant: Variant, onProgress?: (fraction: number, detail?: MediaProgress) => void, signal?: AbortSignal): Promise<Blob> {
   const count = t.parts[variant];
   if (!count) throw new Error(`No ${variant} for this item`);
   const key = keyring.item(t);
   const chunks: ArrayBuffer[] = [];
+  const totalBytes = variant === 'orig' ? t.bytes : undefined;
+  const report = (completedParts: number, currentPart: number, phase: MediaProgress['phase']) => {
+    const completedUnits = totalBytes ? Math.min(totalBytes, completedParts * PART_SIZE) : completedParts;
+    const totalUnits = totalBytes || count;
+    const fraction = Math.min(1, completedUnits / totalUnits);
+    onProgress?.(fraction, { completedParts, totalParts: count, currentPart, fraction, phase });
+  };
   for (let i = 0; i < count; i++) {
-    chunks.push(await fetchVerified(t, key, variant, i, signal));
-    onProgress?.((i + 1) / count);
+    report(i, i + 1, 'downloading');
+    chunks.push(await fetchVerified(t, key, variant, i, signal, () => report(i, i + 1, 'decrypting')));
+    report(i + 1, i + 1, 'decrypting');
   }
   return new Blob(chunks, { type: typeOf(t, variant) });
 }
@@ -117,7 +135,15 @@ export async function loadVariant(t: Target, variant: Variant, onProgress?: (fra
 const urls = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 const listeners = new Map<string, Set<(url: string) => void>>();
+const loadingProgress = new Map<string, MediaProgress>();
+const progressListeners = new Map<string, Set<(progress: MediaProgress | null) => void>>();
 const cacheKey = (id: string, variant: Variant) => `${id}:${variant}`;
+
+function reportLoadingProgress(k: string, progress: MediaProgress | null) {
+  if (progress) loadingProgress.set(k, progress);
+  else loadingProgress.delete(k);
+  progressListeners.get(k)?.forEach((fn) => fn(progress));
+}
 // Originals/previews are big; keep the most recent ones only.
 const MEMORY_LIMIT = 40;
 const lru: string[] = [];
@@ -159,12 +185,18 @@ export function mediaUrl(t: Target, variant: Variant): Promise<string> {
           return u;
         }
       }
-      const blob = await loadVariant(t, variant);
+      const blob = await loadVariant(t, variant, (_fraction, progress) => {
+        if (progress) reportLoadingProgress(k, progress);
+      });
       if (variant === 'thumb') void blobStore.put(k, blob);
       const u = URL.createObjectURL(blob);
       remember(k, u, variant === 'thumb');
+      reportLoadingProgress(k, null);
       return u;
-    })().finally(() => inflight.delete(k));
+    })().finally(() => {
+      inflight.delete(k);
+      reportLoadingProgress(k, null);
+    });
     inflight.set(k, p);
   }
   return p;
@@ -178,6 +210,7 @@ export function clearMediaCache() {
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls.clear();
   lru.length = 0;
+  loadingProgress.clear();
   void blobStore.clear();
 }
 
@@ -193,33 +226,37 @@ export function displayVariant(t: Target, want: Variant): Variant | null {
 }
 
 /** React hook: object URL of a decrypted variant, or null while it loads. */
-export function useMediaUrl(t: Target | null | undefined, want: Variant): { url: string | null; error: string | null } {
+export function useMediaUrl(t: Target | null | undefined, want: Variant): { url: string | null; error: string | null; progress: MediaProgress | null } {
   const variant = t ? displayVariant(t, want) : null;
   const k = t && variant ? cacheKey(t.id, variant) : '';
-  const [state, setState] = useState<{ k: string; url: string | null; error: string | null }>(() => ({ k, url: k ? (urls.get(k) ?? null) : null, error: null }));
+  const [state, setState] = useState<{ k: string; url: string | null; error: string | null; progress: MediaProgress | null }>(() => ({ k, url: k ? (urls.get(k) ?? null) : null, error: null, progress: k ? (loadingProgress.get(k) ?? null) : null }));
 
   useEffect(() => {
     if (!t || !variant) return;
     let alive = true;
     const existing = urls.get(k);
     if (existing) {
-      setState({ k, url: existing, error: null });
+      setState({ k, url: existing, error: null, progress: null });
       return;
     }
-    setState({ k, url: null, error: null });
-    const onUrl = (u: string) => alive && setState({ k, url: u, error: null });
+    setState({ k, url: null, error: null, progress: loadingProgress.get(k) ?? null });
+    const onUrl = (u: string) => alive && setState({ k, url: u, error: null, progress: null });
+    const onProgress = (progress: MediaProgress | null) => alive && setState((current) => current.k === k ? { ...current, progress } : current);
     if (!listeners.has(k)) listeners.set(k, new Set());
     listeners.get(k)!.add(onUrl);
+    if (!progressListeners.has(k)) progressListeners.set(k, new Set());
+    progressListeners.get(k)!.add(onProgress);
     mediaUrl(t, variant).then(
       onUrl,
-      (e: unknown) => alive && setState({ k, url: null, error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => alive && setState({ k, url: null, error: e instanceof Error ? e.message : String(e), progress: null }),
     );
     return () => {
       alive = false;
       listeners.get(k)?.delete(onUrl);
+      progressListeners.get(k)?.delete(onProgress);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [k]);
 
-  return state.k === k ? { url: state.url, error: state.error } : { url: urls.get(k) ?? null, error: null };
+  return state.k === k ? { url: state.url, error: state.error, progress: state.progress } : { url: urls.get(k) ?? null, error: null, progress: loadingProgress.get(k) ?? null };
 }
