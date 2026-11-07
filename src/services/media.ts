@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Photo } from '../types';
 import { ApiError } from './api';
 import { blobStore } from './blobStore';
 import { keyring } from './keyring';
-import { decryptBytes } from './vault';
+import { decryptBytes, randomToken } from './vault';
 
 export type Variant = 'thumb' | 'preview' | 'orig';
 
@@ -259,4 +259,155 @@ export function useMediaUrl(t: Target | null | undefined, want: Variant): { url:
   }, [k]);
 
   return state.k === k ? { url: state.url, error: state.error, progress: state.progress } : { url: urls.get(k) ?? null, error: null, progress: loadingProgress.get(k) ?? null };
+}
+
+/** Streams original video byte ranges through a same-origin service worker. */
+export function useStreamingMediaUrl(t: Target | null | undefined): {
+  url: string | null;
+  error: string | null;
+  progress: MediaProgress | null;
+  streaming: boolean;
+  fallback: () => void;
+} {
+  const k = t ? cacheKey(t.id, 'orig') : '';
+  const [state, setState] = useState<{ k: string; url: string | null; error: string | null; progress: MediaProgress | null; streaming: boolean }>(() => ({
+    k,
+    url: k ? urls.get(k) ?? null : null,
+    error: null,
+    progress: k ? loadingProgress.get(k) ?? null : null,
+    streaming: false,
+  }));
+  const fallbackRef = useRef<() => void>(() => {});
+  const fallback = useCallback(() => fallbackRef.current(), []);
+
+  useEffect(() => {
+    if (!t || !t.parts.orig) return;
+    let alive = true;
+    let fallbackStarted = false;
+    let token = randomToken(24);
+    let serviceWorker: ServiceWorker | null = null;
+    const sessionData = () => ({
+      id: t.id,
+      bytes: t.bytes,
+      parts: t.parts.orig,
+      mimeType: typeOf(t, 'orig'),
+      key: keyring.item(t),
+      access: t.access,
+    });
+    const onStreamMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data?.type === 'provide-media-session' && data.token === token) {
+        event.ports[0]?.postMessage({ type: 'media-session', media: sessionData() });
+        return;
+      }
+      if (data?.type === 'media-progress' && data.token === token) {
+        setState((current) => current.k === k ? { ...current, progress: data.progress as MediaProgress } : current);
+      }
+    };
+    const onFullProgress = (progress: MediaProgress | null) => {
+      if (alive) setState((current) => current.k === k ? { ...current, progress } : current);
+    };
+    const removeSession = () => {
+      navigator.serviceWorker?.removeEventListener('message', onStreamMessage);
+      serviceWorker?.postMessage({ type: 'remove-media', token });
+      serviceWorker = null;
+    };
+    const startFullFallback = () => {
+      if (!alive || fallbackStarted) return;
+      fallbackStarted = true;
+      removeSession();
+      setState({ k, url: null, error: null, progress: loadingProgress.get(k) ?? null, streaming: false });
+      if (!progressListeners.has(k)) progressListeners.set(k, new Set());
+      progressListeners.get(k)!.add(onFullProgress);
+      mediaUrl(t, 'orig').then(
+        (url) => {
+          progressListeners.get(k)?.delete(onFullProgress);
+          if (alive) setState({ k, url, error: null, progress: null, streaming: false });
+        },
+        (error: unknown) => {
+          progressListeners.get(k)?.delete(onFullProgress);
+          if (alive) setState({ k, url: null, error: error instanceof Error ? error.message : String(error), progress: null, streaming: false });
+        },
+      );
+    };
+    fallbackRef.current = startFullFallback;
+
+    const existing = urls.get(k);
+    if (existing) {
+      setState({ k, url: existing, error: null, progress: null, streaming: false });
+      return () => {
+        alive = false;
+        fallbackRef.current = () => {};
+      };
+    }
+
+    navigator.serviceWorker?.addEventListener('message', onStreamMessage);
+    setState({ k, url: null, error: null, progress: null, streaming: false });
+
+    const waitForController = async (registration: ServiceWorkerRegistration) => {
+      if (navigator.serviceWorker.controller) return navigator.serviceWorker.controller;
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+          reject(new Error('The secure video stream could not start'));
+        }, 10_000);
+        const onControllerChange = () => {
+          if (!navigator.serviceWorker.controller) return;
+          window.clearTimeout(timer);
+          navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+          resolve();
+        };
+        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+        if (navigator.serviceWorker.controller) onControllerChange();
+        else if (registration.active?.state === 'activated') {
+          // A newly activated worker claims this page; the controllerchange event follows.
+        }
+      });
+      if (!navigator.serviceWorker.controller) throw new Error('The secure video stream could not start');
+      return navigator.serviceWorker.controller;
+    };
+
+    void (async () => {
+      try {
+        if (!('serviceWorker' in navigator) || !t.bytes) throw new Error('Streaming is unavailable');
+        const registration = await navigator.serviceWorker.register('/media-stream-sw.js', { scope: '/' });
+        serviceWorker = await waitForController(registration);
+        const channel = new MessageChannel();
+        const accepted = await new Promise<boolean>((resolve) => {
+          const timer = window.setTimeout(() => resolve(false), 5000);
+          channel.port1.onmessage = (event) => {
+            window.clearTimeout(timer);
+            resolve(Boolean(event.data?.ok));
+            channel.port1.close();
+          };
+          serviceWorker!.postMessage({
+            type: 'register-media',
+            token,
+            media: sessionData(),
+          }, [channel.port2]);
+        });
+        if (!accepted) throw new Error('The secure video stream could not start');
+        if (!alive) {
+          serviceWorker?.postMessage({ type: 'remove-media', token });
+          return;
+        }
+        setState({ k, url: `/__moments_media/${token}`, error: null, progress: null, streaming: true });
+      } catch {
+        startFullFallback();
+      }
+    })();
+
+    return () => {
+      alive = false;
+      fallbackRef.current = () => {};
+      removeSession();
+      progressListeners.get(k)?.delete(onFullProgress);
+    };
+    // Key and media metadata are stable for one item; restart only when its cache key changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [k]);
+
+  return state.k === k
+    ? { url: state.url, error: state.error, progress: state.progress, streaming: state.streaming, fallback }
+    : { url: urls.get(k) ?? null, error: null, progress: loadingProgress.get(k) ?? null, streaming: false, fallback };
 }

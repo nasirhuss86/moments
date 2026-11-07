@@ -33,7 +33,7 @@ import { useScrollLock } from '../../hooks/usePresence';
 import type { Photo } from '../../types';
 import { cn, formatBytes, formatDate, formatDateTime } from '../../utils/format';
 import { aspect } from '../../utils/image';
-import { loadVariant, mediaUrl, useMediaUrl, displayVariant } from '../../services/media';
+import { loadVariant, mediaUrl, useMediaUrl, useStreamingMediaUrl, displayVariant } from '../../services/media';
 import { toDisplayable } from '../../services/convert';
 import { useIsProcessing } from '../../stores/processing';
 import { CommentsList } from '../albums/Comments';
@@ -604,15 +604,18 @@ function Slide({
   const preview = useMediaUrl(photo.isVideo ? null : photo, 'preview');
   // Zoomed in on a photo the browser can show: load the full-resolution original.
   const wantOrig = active && !photo.isVideo && scale > 1.6 && BROWSER_IMAGE.test(photo.mimeType);
-  const orig = useMediaUrl(wantOrig || (active && photo.isVideo) ? photo : null, 'orig');
+  const orig = useMediaUrl(wantOrig ? photo : null, 'orig');
+  const videoMedia = useStreamingMediaUrl(active && photo.isVideo ? photo : null);
   const [hiLoaded, setHiLoaded] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const hi = orig.url ?? preview.url;
 
   useEffect(() => {
     setHiLoaded(false);
     setVideoFailed(false);
-  }, [photo.id, hi]);
+    setVideoReady(false);
+  }, [photo.id, hi, videoMedia.url]);
 
   const style: React.CSSProperties = {
     width: size.w,
@@ -647,20 +650,22 @@ function Slide({
   if (photo.isVideo) {
     return (
       <div className="absolute" style={style}>
-        {thumb.url && !(active && orig.url) && <img src={thumb.url} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />}
-        {active && orig.url && (
+        {thumb.url && !(active && videoMedia.url) && <img src={thumb.url} alt="" draggable={false} className="absolute inset-0 size-full object-contain" />}
+        {active && videoMedia.url && (
           <CustomVideoPlayer
             key={photo.id}
-            src={orig.url}
+            src={videoMedia.url}
             poster={thumb.url ?? undefined}
             title={photo.title}
             autoPlay={active}
-            onError={() => setVideoFailed(true)}
+            onLoadedData={() => setVideoReady(true)}
+            onError={() => videoMedia.streaming ? videoMedia.fallback() : setVideoFailed(true)}
             className="relative size-full rounded-sm bg-black object-contain"
           />
         )}
-        {active && !orig.url && !orig.error && status(processing ? 'Still processing…' : 'Decrypting video…', true, orig.progress?.fraction ?? 0)}
-        {active && orig.error && status('Couldn’t load this video: ' + orig.error, false)}
+        {active && !videoMedia.url && !videoMedia.error && status(processing ? 'Still processing…' : 'Decrypting video…', true, videoMedia.progress?.fraction ?? 0)}
+        {active && videoMedia.url && videoMedia.streaming && !videoReady && status('Decrypting video…', true, videoMedia.progress?.fraction ?? 0)}
+        {active && videoMedia.error && status('Couldn’t load this video: ' + videoMedia.error, false)}
         {active && videoFailed && status('Your browser can’t play this video. Download the original.', false)}
       </div>
     );

@@ -18,6 +18,7 @@ export interface CustomVideoPlayerProps {
   className?: string;
   title?: string;
   onError?: () => void;
+  onLoadedData?: () => void;
   onEnded?: () => void;
 }
 
@@ -39,6 +40,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   className = '',
   title: _title,
   onError,
+  onLoadedData,
   onEnded,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -268,6 +270,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         autoPlay={autoPlay}
         playsInline
         preload="metadata"
+        onLoadedData={onLoadedData}
         onPlay={() => {
           setIsPlaying(true);
           handleUserActivity();
