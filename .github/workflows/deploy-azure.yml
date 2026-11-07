@@ -1,0 +1,77 @@
+﻿name: Deploy Moments to Azure
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moments-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out pushed source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Deploy latest main to the Azure VM
+        shell: bash
+        env:
+          AZURE_HOST: ${{ secrets.AZURE_HOST }}
+          AZURE_USER: ${{ secrets.AZURE_USER }}
+          AZURE_SSH_KEY: ${{ secrets.AZURE_SSH_KEY }}
+          AZURE_KNOWN_HOSTS: ${{ secrets.AZURE_KNOWN_HOSTS }}
+          AZURE_DOMAIN: ${{ secrets.AZURE_DOMAIN }}
+          AUTOMATION_RUNNER_TOKEN: ${{ secrets.AUTOMATION_RUNNER_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_HOST AZURE_USER AZURE_SSH_KEY AZURE_KNOWN_HOSTS AZURE_DOMAIN AUTOMATION_RUNNER_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Repository secret $name is not configured"
+              exit 1
+            fi
+          done
+
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$AZURE_SSH_KEY" | tr -d '\r' > "$HOME/.ssh/azure_vm"
+          chmod 600 "$HOME/.ssh/azure_vm"
+          printf '%s\n' "$AZURE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+          {
+            printf 'DOMAIN=%s\n' "$AZURE_DOMAIN"
+            printf 'AUTOMATION_API_URL=%s\n' 'https://moments.moments-cloud-storage.workers.dev'
+            printf 'AUTOMATION_RUNNER_TOKEN=%s\n' "$AUTOMATION_RUNNER_TOKEN"
+          } | ssh -i "$HOME/.ssh/azure_vm" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            "$AZURE_USER@$AZURE_HOST" \
+            "umask 077 && mkdir -p /opt/moments && cat > /opt/moments/.env.azure"
+
+          tar --exclude='./.git' --exclude='./.env.azure' --exclude='./automation-runner/data' -czf - . |
+            ssh -i "$HOME/.ssh/azure_vm" \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o ConnectTimeout=15 \
+              "$AZURE_USER@$AZURE_HOST" \
+              "mkdir -p /opt/moments && tar -xzf - -C /opt/moments"
+
+          ssh -i "$HOME/.ssh/azure_vm" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            "$AZURE_USER@$AZURE_HOST" \
+            "cd /opt/moments && sudo -n install -d -o 1000 -g 1000 automation-runner/data && sudo -n docker compose --env-file .env.azure -f compose.azure.yaml up -d --build"

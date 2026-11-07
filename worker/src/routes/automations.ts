@@ -153,6 +153,14 @@ function publicJob(row: JobRow, sourceUrl: string) {
   };
 }
 
+function executionTarget(sourceUrl: string, sourceType: SourceType) {
+  if (sourceType !== 'yt-dlp') return 'railway';
+  const host = new URL(sourceUrl).hostname.toLowerCase();
+  const isYoutube = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') ||
+    host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com');
+  return isYoutube ? 'colab' : 'railway';
+}
+
 async function ownedAutomation(c: Ctx, id: string) {
   const row = await c.env.DB.prepare(
     `SELECT a.*, k.key_prefix, k.revoked AS key_revoked FROM automations a
@@ -180,7 +188,7 @@ async function requireRunner(c: Ctx) {
 
 automations.get('/automations', requireAuth, async (c) => {
   const ownerId = c.get('userId');
-  const [automationRows, jobRows, runner] = await Promise.all([
+  const [automationRows, jobRows, runnerRows] = await Promise.all([
     c.env.DB.prepare(
       `SELECT a.id, a.name, a.config_json, a.cookies_enc, a.enabled, a.api_key_id, a.created_at, a.updated_at,
               k.key_prefix, k.revoked AS key_revoked
@@ -192,11 +200,13 @@ automations.get('/automations', requireAuth, async (c) => {
        JOIN automations a ON a.id = j.automation_id WHERE j.owner_id = ?
        ORDER BY j.created_at DESC LIMIT 100`,
     ).bind(ownerId).all<JobRow>(),
-    c.env.DB.prepare(`SELECT last_seen_at FROM automation_runner_status WHERE id = 'default'`).first<{ last_seen_at: number }>(),
+    c.env.DB.prepare(`SELECT id, last_seen_at FROM automation_runner_status WHERE id IN ('default', 'colab')`).all<{ id: string; last_seen_at: number }>(),
   ]);
   const jobs = await Promise.all(jobRows.results.map(async (row) => publicJob(row, await openSecret(c.env, row.source_enc))));
+  const runnerSeen = new Map(runnerRows.results.map((runner) => [runner.id, runner.last_seen_at]));
   return c.json({
-    runnerOnline: Boolean(runner && runner.last_seen_at > now() - 90_000),
+    runnerOnline: (runnerSeen.get('default') || 0) > now() - 90_000,
+    colabRunnerOnline: (runnerSeen.get('colab') || 0) > now() - 90_000,
     automations: automationRows.results.map((row) => ({
       id: row.id,
       name: row.name,
@@ -281,7 +291,7 @@ automations.delete('/automations/:id', requireAuth, async (c) => {
 automations.post('/automations/:id/jobs', requireAuth, async (c) => {
   const automation = await ownedAutomation(c, c.req.param('id'));
   if (!automation.enabled) fail(409, 'This automation is disabled');
-  if (automation.key_revoked) fail(409, 'The automation’s upload key has been revoked');
+  if (automation.key_revoked) fail(409, 'The automation?s upload key has been revoked');
   const b = await body<{ sourceUrl: string; jobName: string; category?: string; label?: string }>(c);
   const config = JSON.parse(automation.config_json) as ReturnType<typeof configFrom>;
   const sourceUrl = validateSourceUrl(b.sourceUrl, config.sourceType);
@@ -290,10 +300,11 @@ automations.post('/automations/:id/jobs', requireAuth, async (c) => {
   const label = typeof b.label === 'string' ? b.label.trim().slice(0, 120) : '';
   const id = newId('job');
   const t = now();
+  const jobConfig = { ...config, executionTarget: executionTarget(sourceUrl, config.sourceType) };
   await c.env.DB.prepare(
     `INSERT INTO automation_jobs (id, automation_id, owner_id, job_name, category, label, source_enc, config_json, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
-  ).bind(id, automation.id, c.get('userId'), jobName, category, label, await seal(c.env, sourceUrl), automation.config_json, t, t).run();
+  ).bind(id, automation.id, c.get('userId'), jobName, category, label, await seal(c.env, sourceUrl), JSON.stringify(jobConfig), t, t).run();
   return c.json({ ok: true, id, status: 'queued', createdAt: t }, 201);
 });
 
@@ -308,10 +319,20 @@ automations.post('/automations/jobs/:id/resume', requireAuth, async (c) => {
 
 automations.post('/automations/jobs/:id/cancel', requireAuth, async (c) => {
   const result = await c.env.DB.prepare(
-    `UPDATE automation_jobs SET status = 'cancelled', stage = 'Cancelled', updated_at = ?
-     WHERE id = ? AND owner_id = ? AND status = 'queued'`,
+    `UPDATE automation_jobs SET status = 'cancelled', stage = 'Cancelled', detail = NULL, updated_at = ?
+     WHERE id = ? AND owner_id = ? AND status IN ('queued', 'running')`,
   ).bind(now(), c.req.param('id'), c.get('userId')).run();
-  if (!result.meta.changes) fail(409, 'Only queued jobs can be cancelled');
+  if (!result.meta.changes) fail(409, 'Only queued or running jobs can be cancelled');
+  return c.json({ ok: true });
+});
+
+automations.delete('/automations/jobs/:id', requireAuth, async (c) => {
+  const job = await c.env.DB.prepare(`SELECT status FROM automation_jobs WHERE id = ? AND owner_id = ?`)
+    .bind(c.req.param('id'), c.get('userId')).first<{ status: string }>();
+  if (!job) fail(404, 'Job not found');
+  if (job.status === 'queued' || job.status === 'running') fail(409, 'Cancel or finish this job before deleting its history');
+  await c.env.DB.prepare(`DELETE FROM automation_jobs WHERE id = ? AND owner_id = ?`)
+    .bind(c.req.param('id'), c.get('userId')).run();
   return c.json({ ok: true });
 });
 
@@ -319,13 +340,27 @@ automations.post('/automations/jobs/:id/cancel', requireAuth, async (c) => {
 automations.get('/automations/runner/next', async (c) => {
   await requireRunner(c);
   const id = runnerId(c);
+  const worker = c.req.query('worker') || 'railway';
+  if (worker !== 'railway' && worker !== 'colab') fail(400, 'Unknown automation worker');
+  const statusId = worker === 'colab' ? 'colab' : 'default';
   const t = now();
-  await c.env.DB.prepare(`INSERT INTO automation_runner_status (id, last_seen_at) VALUES ('default', ?) ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at`).bind(t).run();
+  await c.env.DB.prepare(
+    `INSERT INTO automation_runner_status (id, last_seen_at) VALUES (?, ?)
+     ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
+  ).bind(statusId, t).run();
   const job = await c.env.DB.prepare(
     `UPDATE automation_jobs SET status = 'running', runner_id = ?, stage = 'Starting', heartbeat_at = ?, updated_at = ?
-     WHERE id = (SELECT id FROM automation_jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1) AND status = 'queued'
+     WHERE id = (
+       SELECT id FROM automation_jobs
+       WHERE status = 'queued'
+         AND COALESCE(
+           json_extract(config_json, '$.executionTarget'),
+           CASE WHEN json_extract(config_json, '$.sourceType') = 'yt-dlp' THEN 'colab' ELSE 'railway' END
+         ) = ?
+       ORDER BY created_at ASC LIMIT 1
+     ) AND status = 'queued'
      RETURNING *`,
-  ).bind(id, t, t).first<JobRow>();
+  ).bind(id, t, t, worker).first<JobRow>();
   if (!job) return c.json({ job: null });
 
   const automation = await c.env.DB.prepare(
@@ -338,12 +373,11 @@ automations.get('/automations/runner/next', async (c) => {
       .bind('Automation or its upload API key is unavailable', t, job.id).run();
     return c.json({ job: null });
   }
-  let cookiesText: string | null = null;
   try {
-    cookiesText = automation.cookies_enc ? await openSecret(c.env, automation.cookies_enc) : null;
+    const cookiesText = automation.cookies_enc ? await openSecret(c.env, automation.cookies_enc) : null;
     const apiKey = await openSecret(c.env, automation.api_key_enc);
     const sourceUrl = await openSecret(c.env, job.source_enc);
-    const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom>;
+    const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom> & { executionTarget?: string };
     const totalStages = config.outputMode === 'audio_mp3' ? 4 : 3;
     await c.env.DB.prepare(`UPDATE automation_jobs SET total_stages = ? WHERE id = ?`).bind(totalStages, job.id).run();
     const resumeState = job.runner_state_enc ? JSON.parse(await openSecret(c.env, job.runner_state_enc)) : null;
@@ -365,7 +399,7 @@ automations.get('/automations/runner/next', async (c) => {
     });
   } catch (error) {
     await c.env.DB.prepare(`UPDATE automation_jobs SET status = 'failed', stage = 'Failed', error = ?, updated_at = ? WHERE id = ?`)
-      .bind(`Could not unlock automation credentials: ${(error as Error).message}`.slice(0, 1000), t, job.id).run();
+      .bind('Could not unlock automation credentials: ' + (error as Error).message.slice(0, 1000), t, job.id).run();
     return c.json({ job: null });
   }
 });

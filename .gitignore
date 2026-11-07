@@ -28,3 +28,4 @@ dist-ssr
 .dev.vars*
 automation-runner/data/
 automation-runner/.env
+.env.azure

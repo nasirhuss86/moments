@@ -10,6 +10,7 @@ const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
 const dataDir = resolve(process.env.AUTOMATION_DATA_DIR || '/data');
 const pollMs = Math.max(1000, Number(process.env.AUTOMATION_POLL_MS) || 5000);
 const runnerId = `runner_${randomUUID().replaceAll('-', '')}`;
+const workerKind = process.env.AUTOMATION_WORKER_KIND === 'colab' ? 'colab' : 'railway';
 const partSize = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -43,7 +44,7 @@ async function assertPublicUrl(value, allowMagnet = false) {
 }
 
 async function workerRequest(path, options = {}) {
-  const response = await fetch(`${apiUrl}/api${path}`, {
+  const response = await fetch(apiUrl + '/api' + path, {
     ...options,
     headers: {
       'x-moments': '1',
@@ -54,21 +55,28 @@ async function workerRequest(path, options = {}) {
     },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `Moments returned ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(payload.error || 'Moments returned ' + response.status);
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
+let activeUploadSignal = null;
+
 async function uploadRequest(path, apiKey, options = {}) {
-  const response = await fetch(`${apiUrl}/api/v1${path}`, {
+  const response = await fetch(apiUrl + '/api/v1' + path, {
     ...options,
+    signal: options.signal || activeUploadSignal,
     headers: {
-      authorization: `Bearer ${apiKey}`,
+      authorization: 'Bearer ' + apiKey,
       ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
       ...options.headers,
     },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `Moments upload returned ${response.status}`);
+  if (!response.ok) throw new Error(payload.error || 'Moments upload returned ' + response.status);
   return payload;
 }
 
@@ -76,29 +84,59 @@ function processDiagnostic(output) {
   const lines = output.split(/\r?\n/).filter(Boolean);
   return [...lines].reverse().find((line) => /\b(?:ERROR|FATAL)\b/i.test(line)) || lines.at(-1) || '';
 }
-function runProcess(command, args, { cwd, onLine } = {}) {
+function runProcess(command, args, { cwd, onLine, signal } = {}) {
   return new Promise((resolveProcess, reject) => {
+    if (signal?.aborted) return reject(new Error('Job cancelled'));
     const child = spawn(command, args, { cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let output = '';
     let pending = '';
+    let killTimer = null;
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+      if (killTimer) clearTimeout(killTimer);
+    };
+    const onAbort = () => {
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      killTimer.unref?.();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const consume = (chunk) => {
       pending += chunk.toString();
       const lines = pending.split(/\r?\n/);
       pending = lines.pop() || '';
       for (const line of lines) {
-        output = `${output}${line}\n`.slice(-12000);
+        output = (output + line + '\n').slice(-12000);
         onLine?.(line);
       }
     };
     child.stdout.on('data', consume);
     child.stderr.on('data', consume);
-    child.on('error', (error) => reject(new Error(`Could not start ${command}: ${error.message}`)));
+    child.on('error', (error) => {
+      cleanup();
+      reject(new Error('Could not start ' + command + ': ' + error.message));
+    });
     child.on('close', (code) => {
       if (pending) onLine?.(pending);
-      if (code === 0) resolveProcess(output);
-      else reject(new Error(`${command} exited with code ${code ?? 'unknown'}${output ? `: ${processDiagnostic(output)}` : ''}`));
+      cleanup();
+      if (signal?.aborted) reject(new Error('Job cancelled'));
+      else if (code === 0) resolveProcess(output);
+      else reject(new Error(command + ' exited with code ' + (code ?? 'unknown') + (output ? ': ' + processDiagnostic(output) : '')));
     });
   });
+}
+
+function throttledProgress(report, makeValues) {
+  let lastPercent = -1;
+  let lastSentAt = 0;
+  return (value) => {
+    const percent = Math.max(0, Math.min(100, Math.floor(Number(value) || 0)));
+    const time = Date.now();
+    if (percent === lastPercent || time - lastSentAt < 1000) return;
+    lastPercent = percent;
+    lastSentAt = time;
+    void report(makeValues(percent)).catch(() => {});
+  };
 }
 
 function cleanName(value) {
@@ -127,10 +165,10 @@ function mimeFor(path) {
   })[ext] || 'application/octet-stream';
 }
 
-async function downloadDirect(job, dir, report) {
+async function downloadDirect(job, dir, report, signal) {
   await assertPublicUrl(job.sourceUrl);
-  const response = await fetch(job.sourceUrl, { redirect: 'follow' });
-  if (!response.ok || !response.body) throw new Error(`Source download failed (${response.status})`);
+  const response = await fetch(job.sourceUrl, { redirect: 'follow', signal });
+  if (!response.ok || !response.body) throw new Error('Source download failed (' + response.status + ')');
   const disposition = response.headers.get('content-disposition') || '';
   const nameMatch = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
   const fromUrl = decodeURIComponent(new URL(job.sourceUrl).pathname.split('/').pop() || 'download.bin');
@@ -138,6 +176,10 @@ async function downloadDirect(job, dir, report) {
   const target = join(dir, name);
   const total = Number(response.headers.get('content-length')) || 0;
   let received = 0;
+  const reportDownloadProgress = throttledProgress(report, (percent) => ({
+    progress: Math.min(45, Math.floor(percent * 0.45)),
+    detail: 'Downloaded ' + percent + '%',
+  }));
   const writer = createWriteStream(target, { flags: 'w', mode: 0o600 });
   const reader = response.body.getReader();
   try {
@@ -147,31 +189,36 @@ async function downloadDirect(job, dir, report) {
       received += value.byteLength;
       if (received > 50 * 1024 * 1024 * 1024) throw new Error('Download exceeds the 50 GB per-job limit.');
       if (!writer.write(Buffer.from(value))) await new Promise((resolveWrite) => writer.once('drain', resolveWrite));
-      if (total) void report({ progress: Math.min(45, Math.floor(received / total * 45)), detail: `Downloaded ${Math.round(received / total * 100)}%` });
+      if (total) reportDownloadProgress(received / total * 100);
     }
     writer.end();
     await new Promise((resolveEnd, rejectEnd) => { writer.once('finish', resolveEnd); writer.once('error', rejectEnd); });
   } catch (error) {
+    await reader.cancel().catch(() => {});
     writer.destroy();
     throw error;
   }
   return target;
 }
 
-async function downloadJob(job, dir, cookiePath, report) {
+async function downloadJob(job, dir, cookiePath, report, signal) {
   await assertPublicUrl(job.sourceUrl, job.config.sourceType === 'torrent');
-  if (job.config.sourceType === 'direct') return [await downloadDirect(job, dir, report)];
+  if (job.config.sourceType === 'direct') return [await downloadDirect(job, dir, report, signal)];
   if (job.config.sourceType === 'torrent') {
     const args = ['--console-log-level=notice', '--summary-interval=1', '--file-allocation=none', '--max-connection-per-server=4', '--max-concurrent-downloads=1'];
     if (cookiePath) args.push('--load-cookies', cookiePath);
     args.push('--dir', dir, '--', job.sourceUrl);
-    await runProcess('aria2c', args, { cwd: dir, onLine: (line) => {
+    const reportTorrentProgress = throttledProgress(report, (percent) => ({
+      progress: Math.min(45, Math.floor(percent * 0.45)),
+      detail: 'Downloading torrent ' + percent + '%',
+    }));
+    await runProcess('aria2c', args, { cwd: dir, signal, onLine: (line) => {
       const percent = /\((\d+(?:\.\d+)?)%\)/.exec(line);
-      if (percent) void report({ progress: Math.min(45, Math.floor(Number(percent[1]) * 0.45)), detail: `Downloading torrent ${percent[1]}%` });
+      if (percent) reportTorrentProgress(Number(percent[1]));
     } });
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
-    const args = ['--newline', '--no-part', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
+    const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
 
@@ -179,12 +226,16 @@ async function downloadJob(job, dir, cookiePath, report) {
     if (job.config.includeSubtitles) args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'all', '--sub-format', 'srt');
     if (cookiePath) args.push('--cookies', cookiePath);
     args.push('--', job.sourceUrl);
-    const reportDownloadProgress = (line) => {
+    const reportDownloadProgress = throttledProgress(report, (percent) => ({
+      progress: Math.min(45, Math.floor(percent * 0.45)),
+      detail: 'Downloading ' + percent + '%',
+    }));
+    const onDownloadLine = (line) => {
       const percent = /(?:download:)?\s*(\d{1,3}(?:\.\d+)?)%/.exec(line);
-      if (percent) void report({ progress: Math.min(45, Math.floor(Number(percent[1]) * 0.45)), detail: 'Downloading ' + percent[1] + '%' });
+      if (percent) reportDownloadProgress(Number(percent[1]));
     };
     try {
-      await runProcess('yt-dlp', args, { cwd: dir, onLine: reportDownloadProgress });
+      await runProcess('yt-dlp', args, { cwd: dir, signal, onLine: onDownloadLine });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!job.config.includeSubtitles || !message.includes('Unable to download video subtitles')) throw error;
@@ -201,13 +252,13 @@ async function downloadJob(job, dir, cookiePath, report) {
         if (index >= 0) fallbackArgs.splice(index, 2);
       }
       console.warn('[' + job.id + '] Subtitle endpoint rate-limited; retrying the media download without subtitles.');
-      await runProcess('yt-dlp', fallbackArgs, { cwd: dir, onLine: reportDownloadProgress });
+      await runProcess('yt-dlp', fallbackArgs, { cwd: dir, signal, onLine: onDownloadLine });
     }
   }
   return await listFiles(dir);
 }
 
-async function makeMp3(files, dir, report) {
+async function makeMp3(files, dir, report, signal) {
   const converted = [];
   for (let i = 0; i < files.length; i++) {
     const source = files[i];
@@ -215,10 +266,10 @@ async function makeMp3(files, dir, report) {
       if (/^\.(mp3)$/i.test(extname(source))) converted.push(source);
       continue;
     }
-    const target = join(dir, `${basename(source, extname(source))}.mp3`);
-    await runProcess('ffmpeg', ['-nostdin', '-y', '-i', source, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', target], { cwd: dir });
+    const target = join(dir, basename(source, extname(source)) + '.mp3');
+    await runProcess('ffmpeg', ['-nostdin', '-y', '-i', source, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', target], { cwd: dir, signal });
     converted.push(target);
-    await report({ stage: 'Convert audio', stageNum: 2, progress: 55 + Math.floor((i + 1) / files.length * 15), detail: `Converted ${i + 1}/${files.length}` });
+    await report({ stage: 'Convert audio', stageNum: 2, progress: 55 + Math.floor((i + 1) / files.length * 15), detail: 'Converted ' + (i + 1) + '/' + files.length });
   }
   return converted;
 }
@@ -227,17 +278,17 @@ async function saveState(jobId, state) {
   await workerRequest(`/automations/runner/jobs/${jobId}/state`, { method: 'PATCH', body: JSON.stringify({ state }) });
 }
 
-async function makeVideoThumbnail(filePath) {
-  const thumbnailPath = join(dirname(filePath), `.${basename(filePath)}.moments-thumb.jpg`);
+async function makeVideoThumbnail(filePath, signal) {
+  const thumbnailPath = join(dirname(filePath), '.' + basename(filePath) + '.moments-thumb.jpg');
   const durationOutput = await runProcess('ffprobe', [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath,
-  ]).catch(() => '');
+  ], { signal }).catch(() => '');
   const parsedDuration = Number.parseFloat(durationOutput.trim());
   const durationSec = Number.isFinite(parsedDuration) && parsedDuration >= 0 ? parsedDuration : undefined;
   await runProcess('ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', '0.5', '-i', filePath,
     '-frames:v', '1', '-vf', 'scale=720:720:force_original_aspect_ratio=decrease', '-q:v', '4', thumbnailPath,
-  ]);
+  ], { signal });
   return { path: thumbnailPath, durationSec };
 }
 
@@ -256,7 +307,7 @@ async function uploadFile(job, file, state, report, index, totalFiles) {
   const itemKey = file.itemKey ? Buffer.from(file.itemKey, 'base64url') : randomBytes(32);
   const partCount = Math.max(1, Math.ceil(fileStat.size / partSize));
   const video = file.mimeType.startsWith('video/');
-  const thumbnail = video ? await makeVideoThumbnail(file.path).catch((error) => {
+  const thumbnail = video ? await makeVideoThumbnail(file.path, activeUploadSignal).catch((error) => {
     console.warn(`Could not generate a thumbnail for ${file.name}: ${error.message}`);
     return null;
   }) : null;
@@ -340,6 +391,8 @@ async function uploadFile(job, file, state, report, index, totalFiles) {
 
 async function runJob(job) {
   const dir = join(dataDir, 'jobs', job.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+  const controller = new AbortController();
+  activeUploadSignal = controller.signal;
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   await mkdir(join(dataDir, 'jobs'), { recursive: true, mode: 0o700 });
   if (!job.resume) await rm(dir, { recursive: true, force: true });
@@ -352,34 +405,56 @@ async function runJob(job) {
 
   let state = job.resumeState && Array.isArray(job.resumeState.files) ? job.resumeState : { downloaded: false, files: [] };
   const totalStages = job.totalStages;
-  let heartbeatInFlight = Promise.resolve();
+  let reportQueue = Promise.resolve();
   const report = async (values) => {
-    heartbeatInFlight = workerRequest(`/automations/runner/jobs/${job.id}`, { method: 'PATCH', body: JSON.stringify({ ...values, totalStages }) });
-    await heartbeatInFlight;
+    if (controller.signal.aborted) throw new Error('Job cancelled');
+    const request = reportQueue.catch(() => {}).then(() => {
+      if (controller.signal.aborted) throw new Error('Job cancelled');
+      return workerRequest('/automations/runner/jobs/' + job.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ ...values, totalStages }),
+      });
+    });
+    reportQueue = request;
+    try {
+      await request;
+    } catch (error) {
+      if (error.status === 409) {
+        controller.abort();
+        throw new Error('Job cancelled');
+      }
+      console.warn('[' + job.id + '] progress update failed: ' + error.message);
+    }
   };
-  const heartbeat = setInterval(() => { void report({ stage: 'Working', detail: 'Runner is processing this job' }).catch((error) => console.warn(`[${job.id}] heartbeat: ${error.message}`)); }, 20_000);
+  const heartbeat = setInterval(() => {
+    void report({ stage: 'Working', detail: 'Runner is processing this job' }).catch((error) => {
+      if (error.message !== 'Job cancelled') console.warn('[' + job.id + '] heartbeat: ' + error.message);
+    });
+  }, 20_000);
 
   try {
     let paths = await listFiles(dir).catch(() => []);
     if (!state.downloaded || !paths.length) {
+      const previousFiles = new Map((state.files || []).filter((file) => file.relativePath).map((file) => [file.relativePath, file]));
       await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Starting source download' });
-      paths = await downloadJob(job, dir, cookiePath, report);
+      paths = await downloadJob(job, dir, cookiePath, report, controller.signal);
       if (!paths.length) throw new Error('The source did not produce any files.');
-      if (job.config.outputMode === 'audio_mp3' && job.config.sourceType !== 'yt-dlp') paths = await makeMp3(paths, dir, report);
+      if (job.config.outputMode === 'audio_mp3' && job.config.sourceType !== 'yt-dlp') {
+        paths = await makeMp3(paths, dir, report, controller.signal);
+      }
       state = {
         downloaded: true,
-        files: paths.map((path) => ({
-          path,
-          relativePath: relative(dir, path).split(sep).join('/'),
-          name: cleanName(basename(path)),
-          mimeType: mimeFor(path),
-          metadata: {},
-          uploaded: false,
-        })),
+        files: paths.map((path) => {
+          const relativePath = relative(dir, path).split(sep).join('/');
+          const previous = previousFiles.get(relativePath);
+          return previous
+            ? { ...previous, path, relativePath, name: cleanName(basename(path)), mimeType: mimeFor(path) }
+            : { path, relativePath, name: cleanName(basename(path)), mimeType: mimeFor(path), metadata: {}, uploaded: false };
+        }),
       };
-      await report({ stage: job.config.outputMode === 'audio_mp3' ? 'Prepare audio' : 'Prepare files', stageNum: 2, progress: 60, detail: `${paths.length} file(s) ready` });
+      await report({ stage: job.config.outputMode === 'audio_mp3' ? 'Prepare audio' : 'Prepare files', stageNum: 2, progress: 60, detail: paths.length + ' file(s) ready' });
       for (const file of state.files) {
-        const infoPath = `${file.path.replace(/\.[^.]+$/, '')}.info.json`;
+        const infoPath = file.path.replace(/\.[^.]+$/, '') + '.info.json';
         try {
           const info = JSON.parse(await readFile(infoPath, 'utf8'));
           const playlistTitle = info.playlist_title || (info.playlist_index != null ? info.playlist : undefined);
@@ -404,49 +479,57 @@ async function runJob(job) {
     const pending = state.files.filter((file) => !file.uploaded);
     if (!pending.length && state.files.some((file) => file.uploaded)) {
       const results = state.files.filter((file) => file.uploaded).map(({ itemId, name, size }) => ({ itemId, name, size }));
-      await workerRequest(`/automations/runner/jobs/${job.id}/complete`, { method: 'POST', body: JSON.stringify({ results }) });
+      await workerRequest('/automations/runner/jobs/' + job.id + '/complete', { method: 'POST', body: JSON.stringify({ results }) });
       await rm(dir, { recursive: true, force: true });
       return;
     }
-    await report({ stage: 'Upload to Moments', stageNum: totalStages, progress: 75, detail: `Uploading ${pending.length} file(s)` });
+    await report({ stage: 'Upload to Moments', stageNum: totalStages, progress: 75, detail: 'Uploading ' + pending.length + ' file(s)' });
     const results = state.files.filter((file) => file.uploaded).map(({ itemId, name, size }) => ({ itemId, name, size }));
     for (let i = 0; i < pending.length; i++) {
       const file = pending[i];
-      if (!(await stat(file.path).catch(() => null))) throw new Error(`Saved output is missing: ${file.name}. Resume by downloading the source again.`);
+      if (!(await stat(file.path).catch(() => null))) throw new Error('Saved output is missing: ' + file.name + '. Resume by downloading the source again.');
       results.push(await uploadFile(job, file, state, report, i, pending.length));
     }
-    await workerRequest(`/automations/runner/jobs/${job.id}/complete`, { method: 'POST', body: JSON.stringify({ results }) });
+    await workerRequest('/automations/runner/jobs/' + job.id + '/complete', { method: 'POST', body: JSON.stringify({ results }) });
     await rm(dir, { recursive: true, force: true });
+  } catch (error) {
+    if (controller.signal.aborted || error.status === 409) throw new Error('Job cancelled');
+    throw error;
   } finally {
     clearInterval(heartbeat);
-    await heartbeatInFlight.catch(() => {});
+    activeUploadSignal = null;
+    await reportQueue.catch(() => {});
     if (cookiePath) await rm(cookiePath, { force: true }).catch(() => {});
   }
 }
 
 async function main() {
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  console.log(`Moments automation runner ${runnerId} connected to ${apiUrl}`);
+  console.log('Moments ' + workerKind + ' automation runner ' + runnerId + ' connected to ' + apiUrl);
   while (true) {
     try {
-      const { job } = await workerRequest('/automations/runner/next');
+      const { job } = await workerRequest('/automations/runner/next?worker=' + workerKind);
       if (!job) {
         await sleep(pollMs);
         continue;
       }
-      console.log(`[${job.id}] started ${job.jobName} (${job.config.sourceType}/${job.config.outputMode})`);
+      console.log('[' + job.id + '] started ' + job.jobName + ' (' + job.config.sourceType + '/' + job.config.outputMode + ')');
       try {
         await runJob(job);
-        console.log(`[${job.id}] complete`);
+        console.log('[' + job.id + '] complete');
       } catch (error) {
-        console.error(`[${job.id}] failed: ${error.message}`);
-        await workerRequest(`/automations/runner/jobs/${job.id}/complete`, {
+        if (error.message === 'Job cancelled') {
+          console.log('[' + job.id + '] cancelled by user');
+          continue;
+        }
+        console.error('[' + job.id + '] failed: ' + error.message);
+        await workerRequest('/automations/runner/jobs/' + job.id + '/complete', {
           method: 'POST',
           body: JSON.stringify({ error: String(error.message || 'Automation failed').slice(0, 1000) }),
-        }).catch((updateError) => console.error(`[${job.id}] could not report failure: ${updateError.message}`));
+        }).catch((updateError) => console.error('[' + job.id + '] could not report failure: ' + updateError.message));
       }
     } catch (error) {
-      console.error(`Runner poll failed: ${error.message}`);
+      console.error('Runner poll failed: ' + error.message);
       await sleep(Math.max(pollMs, 10_000));
     }
   }

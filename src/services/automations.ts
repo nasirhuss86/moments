@@ -47,6 +47,7 @@ export interface AutomationJobItem {
 
 export interface AutomationData {
   runnerOnline: boolean;
+  colabRunnerOnline: boolean;
   automations: AutomationItem[];
   jobs: AutomationJobItem[];
 }
@@ -81,3 +82,4 @@ export const deleteAutomation = (id: string) => del(`/automations/${id}`);
 export const queueAutomationJob = (id: string, sourceUrl: string, jobName: string, category: string, label: string) => post(`/automations/${id}/jobs`, { sourceUrl, jobName, category, label });
 export const resumeAutomationJob = (id: string) => post(`/automations/jobs/${id}/resume`);
 export const cancelAutomationJob = (id: string) => post(`/automations/jobs/${id}/cancel`);
+export const deleteAutomationJob = (id: string) => del(`/automations/jobs/${id}`);

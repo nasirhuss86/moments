@@ -33,3 +33,15 @@ Automation jobs are processed as plaintext on the trusted runner before the runn
 - Every completed file is encrypted by the runner and uploaded in resumable 16 MiB parts.
 
 Each runner handles one job at a time. The compose service has CPU, memory, process, and filesystem limits. Users can select supported steps and settings; arbitrary code execution is intentionally excluded.
+
+
+## YouTube downloads from Google Colab
+
+YouTube jobs are routed to the Colab worker because YouTube can block datacenter download IPs. Other website, torrent, and direct URL jobs can run on the self-hosted Azure runner.
+
+1. Open the Moments YouTube worker notebook: https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb
+2. Use the same AUTOMATION_RUNNER_TOKEN configured in the Cloudflare Moments Worker and paste it when prompted. The notebook asks each runtime session and does not save the token in the notebook.
+3. Run all notebook cells and leave the final cell running. The app shows whether the Colab worker is online.
+4. The worker receives the saved cookies for each job from Moments and uploads encrypted parts directly to the library. Download work uses the Colab runtime disk, so keep the runtime active until a job completes. If Colab disconnects, start the notebook again and resume the job in Moments.
+
+Enter your deployed Moments HTTPS URL in the notebook setup cell each time you start the Colab runner.

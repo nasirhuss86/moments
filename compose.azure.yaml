@@ -1,0 +1,56 @@
+﻿services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      CLOUDFLARE_API_ORIGIN: https://moments.moments-cloud-storage.workers.dev
+    expose:
+      - "3000"
+
+  automation-runner:
+    build:
+      context: ./automation-runner
+      dockerfile: Dockerfile
+    user: node
+    restart: unless-stopped
+    environment:
+      AUTOMATION_API_URL: ${AUTOMATION_API_URL:-https://moments.moments-cloud-storage.workers.dev}
+      AUTOMATION_RUNNER_TOKEN: ${AUTOMATION_RUNNER_TOKEN:?Set AUTOMATION_RUNNER_TOKEN in .env.azure}
+      AUTOMATION_DATA_DIR: /data
+      HOME: /tmp
+      TMPDIR: /tmp
+    volumes:
+      - ./automation-runner/data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 4g
+    cpus: 2.0
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env.azure}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

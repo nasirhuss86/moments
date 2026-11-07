@@ -12,6 +12,7 @@ import { keystore } from '../services/vault';
 import { createApiKey, revokeApiKey } from '../services/developer';
 import {
   cancelAutomationJob,
+  deleteAutomationJob,
   createAutomation,
   deleteAutomation,
   fetchAutomations,
@@ -188,14 +189,18 @@ function JobCard({
   job,
   onResume,
   onCancel,
+  onDelete,
 }: {
   job: AutomationJobItem;
   onResume: () => void;
   onCancel: () => void;
+  onDelete: () => void;
 }) {
   let sourceText = job.sourceUrl;
   try { sourceText = new URL(job.sourceUrl).hostname; } catch { /* magnet and unusual source links */ }
   const percent = Math.max(0, Math.min(100, job.progress));
+  const active = job.status === 'queued' || job.status === 'running';
+  const terminal = job.status === 'done' || job.status === 'failed' || job.status === 'cancelled';
   return (
     <article className="rounded-[18px] bg-surface p-4 shadow-[0_0_0_1px_var(--border)] sm:p-4.5">
       <div className="flex items-start gap-3">
@@ -209,22 +214,23 @@ function JobCard({
           </div>
           <p className="mt-1 truncate text-[12px] text-muted">
             {job.automationName}
-            {job.category && <><span className="px-1 text-subtle">·</span>{job.category}</>}
-            {job.label && <><span className="px-1 text-subtle">·</span>{job.label}</>}
-            <span className="px-1 text-subtle">·</span> {sourceText}
+            {job.category && <><span className="px-1 text-subtle">|</span>{job.category}</>}
+            {job.label && <><span className="px-1 text-subtle">|</span>{job.label}</>}
+            <span className="px-1 text-subtle">|</span> {sourceText}
           </p>
         </div>
-        {job.status === 'queued' && <IconButton icon={X} label="Cancel queued job" size="sm" onClick={onCancel} />}
+        {active && <IconButton icon={X} label="Cancel job" size="sm" onClick={onCancel} />}
         {(job.status === 'failed' || job.status === 'cancelled') && <Button size="sm" icon={RefreshCw} onClick={onResume}>Resume</Button>}
+        {terminal && <IconButton icon={Trash2} label="Delete job history" size="sm" variant="danger" onClick={onDelete} />}
       </div>
-      {(job.status === 'running' || job.status === 'queued') && (
+      {active && (
         <div className="mt-3.5">
           <div className="mb-1.5 flex justify-between gap-3 text-[11.5px] text-muted">
-            <span className="truncate">{job.stage || 'Waiting for runner'}{job.detail && job.stage ? ` · ${job.detail}` : ''}</span>
+            <span className="truncate">{job.stage || 'Waiting for runner'}{job.detail && job.stage ? ' | ' + job.detail : ''}</span>
             <span className="shrink-0 tabular-nums">{percent}%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-primary-soft">
-            <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${job.status === 'queued' ? 4 : percent}%` }} />
+            <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: (job.status === 'queued' ? 4 : percent) + '%' }} />
           </div>
         </div>
       )}
@@ -248,6 +254,7 @@ function AutomationCard({
   onQueue,
   onResume,
   onCancel,
+  onDeleteJob,
 }: {
   automation: AutomationItem;
   jobs: AutomationJobItem[];
@@ -256,6 +263,7 @@ function AutomationCard({
   onQueue: (url: string, name: string, category: string, label: string) => Promise<void>;
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
+  onDeleteJob: (id: string) => void;
 }) {
   const [queueOpen, setQueueOpen] = useState(false);
   const [sourceUrl, setSourceUrl] = useState('');
@@ -322,7 +330,8 @@ function AutomationCard({
               <div key={job.id} className="flex items-center gap-2 text-[12px]">
                 <span className="min-w-0 flex-1 truncate text-fg">{job.jobName}</span>
                 <StatusBadge job={job} />
-                {job.status === 'queued' && <button type="button" className="text-danger" onClick={() => onCancel(job.id)}>Cancel</button>}
+                {(job.status === 'queued' || job.status === 'running') && <button type="button" className="text-danger" onClick={() => onCancel(job.id)}>Cancel</button>}
+                {(job.status === 'done' || job.status === 'failed' || job.status === 'cancelled') && <button type="button" className="text-muted hover:text-danger" onClick={() => onDeleteJob(job.id)}>Delete</button>}
                 {(job.status === 'failed' || job.status === 'cancelled') && <button type="button" className="text-primary" onClick={() => onResume(job.id)}>Resume</button>}
               </div>
             ))}
@@ -335,7 +344,7 @@ function AutomationCard({
 
 export default function Automations() {
   const toast = useUi((state) => state.toast);
-  const [data, setData] = useState<AutomationData>({ runnerOnline: false, automations: [], jobs: [] });
+  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, automations: [], jobs: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
@@ -400,7 +409,13 @@ export default function Automations() {
   };
 
   const cancelJob = async (id: string) => {
-    try { await cancelAutomationJob(id); toast('Queued job cancelled'); await refresh(true); }
+    try { await cancelAutomationJob(id); toast('Job cancelled'); await refresh(true); }
+    catch (error) { toast((error as Error).message); }
+  };
+
+  const removeJob = async (job: AutomationJobItem) => {
+    if (!window.confirm('Delete job history for ' + job.jobName + '? Uploaded files will stay in your library.')) return;
+    try { await deleteAutomationJob(job.id); toast('Job history deleted'); await refresh(true); }
     catch (error) { toast((error as Error).message); }
   };
 
@@ -426,15 +441,23 @@ export default function Automations() {
       <div className="mt-5 flex flex-wrap items-center gap-2.5">
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.runnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', data.runnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          {data.runnerOnline ? 'Runner online' : 'Runner offline'}
+          Railway runner {data.runnerOnline ? 'online' : 'offline'}
         </span>
-        <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">·</span> {completedCount} completed</span>
+        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.colabRunnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
+          <span className={cn('size-1.5 rounded-full', data.colabRunnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
+          Colab YouTube worker {data.colabRunnerOnline ? 'online' : 'offline'}
+        </span>
+        <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">|</span> {completedCount} completed</span>
       </div>
 
-      {!data.runnerOnline && (
+      {(!data.runnerOnline || !data.colabRunnerOnline) && (
         <div className="mt-4 flex gap-3 rounded-[17px] border border-[#e5a622]/20 bg-[#e5a622]/[0.07] p-3.5 text-[12.5px] leading-relaxed text-muted">
           <AlertCircle size={17} className="mt-0.5 shrink-0 text-[#b8800c]" />
-          <span>The runner is offline. You can still queue jobs; they will start when the runner service reconnects. Runner setup instructions are in <code className="rounded bg-fg/[0.06] px-1 py-0.5">automation-runner/README.md</code>.</span>
+          <div>
+            {!data.runnerOnline && <p>Website, torrent, and direct URL jobs wait for the Railway runner.</p>}
+            {!data.colabRunnerOnline && <p>YouTube jobs wait for the Colab worker.</p>}
+            <a className="mt-1 inline-block font-semibold text-primary hover:underline" href="https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb" target="_blank" rel="noreferrer">Open the YouTube Colab runner</a>
+          </div>
         </div>
       )}
 
@@ -442,7 +465,7 @@ export default function Automations() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary"><Workflow size={18} /></span>
         <div className="text-[12.5px] leading-relaxed text-muted">
           <p className="font-semibold text-fg">Supported pipeline steps</p>
-          Website downloads through yt-dlp (including supported YouTube playlists and cookie-authenticated sites), torrent or magnet downloads, direct media URLs, MP3 extraction, metadata, subtitles, and encrypted upload to your library. Jobs report stages, retry after interruption, and retain progress between runner restarts. Custom shell scripts are not run by the shared runner.
+          YouTube downloads run from the Colab worker; other supported yt-dlp websites, torrents, and direct media URLs run on Railway. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
         </div>
       </div>
 
@@ -479,6 +502,7 @@ export default function Automations() {
             onQueue={(url, name, category, label) => queueJob(automation.id, url, name, category, label)}
             onResume={(id) => void resumeJob(id)}
             onCancel={(id) => void cancelJob(id)}
+            onDeleteJob={(id) => { const job = data.jobs.find((item) => item.id === id); if (job) void removeJob(job); }}
           />
         ))}
       </div>
@@ -490,7 +514,7 @@ export default function Automations() {
           <div className="mt-3 rounded-[18px] bg-surface p-5 text-[13px] text-muted shadow-[0_0_0_1px_var(--border)]">Jobs will appear here after you add one to a pipeline.</div>
         ) : (
           <div className="mt-3 flex flex-col gap-2.5">
-            {data.jobs.map((job) => <JobCard key={job.id} job={job} onResume={() => void resumeJob(job.id)} onCancel={() => void cancelJob(job.id)} />)}
+            {data.jobs.map((job) => <JobCard key={job.id} job={job} onResume={() => void resumeJob(job.id)} onCancel={() => void cancelJob(job.id)} onDelete={() => void removeJob(job)} />)}
           </div>
         )}
       </section>
