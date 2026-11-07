@@ -659,18 +659,7 @@ function Slide({
             className="relative size-full rounded-sm bg-black object-contain"
           />
         )}
-        {active && !orig.url && !orig.error && (() => {
-          const progress = orig.progress;
-          const percent = progress ? Math.round(progress.fraction * 100) : 0;
-          const label = processing
-            ? 'Still processing…'
-            : progress?.phase === 'downloading'
-              ? `Downloading part ${progress.currentPart}/${progress.totalParts} · ${percent}% decrypted`
-              : progress
-                ? `Decrypting video · ${percent}% (${progress.completedParts}/${progress.totalParts} parts)`
-                : 'Decrypting video…';
-          return status(label, true, progress?.fraction ?? 0);
-        })()}
+        {active && !orig.url && !orig.error && status(processing ? 'Still processing…' : 'Decrypting video…', true, orig.progress?.fraction ?? 0)}
         {active && orig.error && status('Couldn’t load this video: ' + orig.error, false)}
         {active && videoFailed && status('Your browser can’t play this video. Download the original.', false)}
       </div>
