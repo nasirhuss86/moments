@@ -25,6 +25,7 @@ import type { ApiKeyItem } from '../../services/developer';
 import { fetchApiKeys, createApiKey, revokeApiKey } from '../../services/developer';
 import { keystore } from '../../services/vault';
 import { Button } from '../ui/Button';
+import { Select } from '../ui/Select';
 import { Sheet } from '../ui/Sheet';
 import { cn } from '../../utils/format';
 
@@ -379,17 +380,16 @@ export function DeveloperPortal({ onClose }: DeveloperPortalProps) {
             <div className="flex flex-col gap-4 p-5 rounded-3xl bg-surface border border-[var(--border)] shadow-sm">
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
                 Select Photo or Video to Embed
-                <select
+                <Select
+                  label="Select photo or video to embed"
                   value={selectedPhotoId}
-                  onChange={(e) => setSelectedPhotoId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg font-medium focus:outline-none focus:ring-2 focus:ring-primary/40"
-                >
-                  {photos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.isVideo ? '🎥 [Video]' : '🖼️ [Photo]'} {p.title || p.id} ({Math.round(p.bytes / 1024 / 1024 * 10) / 10} MB)
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedPhotoId}
+                  compact
+                  options={photos.map((p) => ({
+                    value: p.id,
+                    label: `${p.isVideo ? '🎥 [Video]' : '🖼️ [Photo]'} ${p.title || p.id} (${Math.round(p.bytes / 1024 / 1024 * 10) / 10} MB)`,
+                  }))}
+                />
               </label>
 
               {/* Code Snippet Type Picker */}
@@ -694,15 +694,17 @@ console.log(json.item.mediaUrl);`}</pre>
 
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
               Permissions
-              <select
+              <Select
+                label="API key permissions"
                 value={permissions}
-                onChange={(e) => setPermissions(e.target.value as any)}
-                className="w-full h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary/40"
-              >
-                <option value="full">Full Access (Read, Stream & Upload)</option>
-                <option value="read">Read & Stream Only (Best for Website Embeds)</option>
-                <option value="write">Upload Only (Best for CI / Automated Scripts)</option>
-              </select>
+                onChange={setPermissions}
+                compact
+                options={[
+                  { value: 'full', label: 'Full Access (Read, Stream & Upload)' },
+                  { value: 'read', label: 'Read & Stream Only (Best for Website Embeds)' },
+                  { value: 'write', label: 'Upload Only (Best for CI / Automated Scripts)' },
+                ]}
+              />
             </label>
 
             <p className="text-xs text-muted">

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button, IconButton } from '../components/ui/Button';
+import { Select } from '../components/ui/Select';
 import { useUi } from '../stores/ui';
 import { keystore } from '../services/vault';
 import { createApiKey, revokeApiKey } from '../services/developer';
@@ -125,22 +126,33 @@ function AutomationBuilder({
         </label>
         <label className="block text-[13px] font-semibold text-fg">
           Source connector
-          <select className={fieldClass} value={values.sourceType} onChange={(e) => {
-            const sourceType = e.target.value as AutomationSourceType;
+          <Select
+            label="Source connector"
+            className="mt-1.5"
+            value={values.sourceType}
+            options={[
+              { value: 'yt-dlp', label: 'Website / YouTube (yt-dlp)' },
+              { value: 'torrent', label: 'Torrent / magnet' },
+              { value: 'direct', label: 'Direct media URL' },
+            ]}
+            onChange={(sourceType) => {
             setValues({ ...values, sourceType, outputMode: sourceType === 'yt-dlp' ? values.outputMode : values.outputMode === 'video_best' ? 'original' : values.outputMode, includeSubtitles: sourceType === 'yt-dlp' && values.includeSubtitles });
-          }}>
-            <option value="yt-dlp">Website / YouTube (yt-dlp)</option>
-            <option value="torrent">Torrent / magnet</option>
-            <option value="direct">Direct media URL</option>
-          </select>
+            }}
+          />
         </label>
         <label className="block text-[13px] font-semibold text-fg">
           Output
-          <select className={fieldClass} value={values.outputMode} onChange={(e) => setValues({ ...values, outputMode: e.target.value as AutomationOutputMode })}>
-            <option value="original">Keep source files</option>
-            <option value="audio_mp3">Extract MP3 audio</option>
-            {values.sourceType === 'yt-dlp' && <option value="video_best">Best available video (website sources)</option>}
-          </select>
+          <Select
+            label="Output format"
+            className="mt-1.5"
+            value={values.outputMode}
+            options={[
+              { value: 'original', label: 'Keep source files' },
+              { value: 'audio_mp3', label: 'Extract MP3 audio' },
+              ...(values.sourceType === 'yt-dlp' ? [{ value: 'video_best' as const, label: 'Best available video (website sources)' }] : []),
+            ]}
+            onChange={(outputMode) => setValues({ ...values, outputMode })}
+          />
         </label>
       </div>
 
