@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, LockKeyhole, Sparkles } from 'lucide-react';
 import { useSession } from '../../stores/session';
 import { useLibrary } from '../../stores/library';
 import { cn, formatBytes } from '../../utils/format';
@@ -49,26 +49,35 @@ export function Sidebar() {
 
       <div className="mx-3.5 mt-6 h-px bg-line" />
 
-      <section aria-label="Storage" className="mt-5 px-2.5">
-        <div className="rounded-[18px] border border-line bg-surface px-3 py-3 shadow-[0_8px_22px_-20px_rgba(23,23,39,0.65)]">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-7 shrink-0 place-items-center rounded-[10px] bg-primary-soft text-primary">
-              <HardDrive size={15} strokeWidth={2} aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[12px] font-semibold leading-none text-fg">Storage</p>
-              <p className="mt-1.5 truncate text-[10px] leading-none text-muted">Encrypted library</p>
+      <section aria-label="Storage" className="mt-6 px-2">
+        <div className="glass-surface relative isolate overflow-hidden rounded-[20px] p-3.5">
+          <div aria-hidden className="pointer-events-none absolute -right-8 -top-9 size-24 rounded-full bg-primary/15 blur-2xl" />
+          <div className="relative">
+            <div className="flex items-center gap-2.5">
+              <span className="glass glass-active size-8 !shrink-0 !gap-0 !rounded-[12px]">
+                <HardDrive size={16} strokeWidth={2} aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-semibold leading-tight text-fg">Storage</p>
+                <p className="mt-1 flex items-center gap-1 text-[10px] leading-none text-muted">
+                  <LockKeyhole size={10} strokeWidth={2} aria-hidden />
+                  <span>Encrypted library</span>
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="mt-3.5 flex items-baseline gap-1.5">
-            <p className="text-[20px] font-bold leading-none tracking-[-0.045em] tabular-nums text-fg">{formatBytes(used)}</p>
-            <span className="text-[10.5px] font-medium text-muted">used</span>
-          </div>
+            <div className="mt-4 flex items-baseline gap-1.5">
+              <p className="text-[20px] font-bold leading-none tracking-[-0.045em] tabular-nums text-fg">{formatBytes(used)}</p>
+              <span className="text-[10.5px] font-medium text-muted">used</span>
+            </div>
 
-          <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-2.5 text-[10.5px] font-semibold text-primary-soft-fg">
-            <InfinityIcon size={14} strokeWidth={2} aria-hidden />
-            <span>Unlimited plan</span>
+            <div className="mt-3.5 flex items-center justify-between rounded-[12px] bg-fg/[0.035] px-2.5 py-2 dark:bg-white/[0.045]">
+              <span className="text-[10px] font-medium text-muted">Your plan</span>
+              <span className="flex items-center gap-1 text-[10.5px] font-semibold text-primary-soft-fg">
+                <InfinityIcon size={13} strokeWidth={2.2} aria-hidden />
+                <span>Unlimited</span>
+              </span>
+            </div>
           </div>
         </div>
       </section>
