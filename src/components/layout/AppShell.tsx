@@ -81,7 +81,7 @@ function Shell() {
       {/* Desktop: the content sits in a rounded card beside the sidebar and scrolls inside it. */}
       <div
         ref={setCard}
-        className="card-scroll flex min-w-0 flex-1 flex-col lg:m-3 lg:overflow-y-auto lg:overscroll-contain lg:rounded-[28px] lg:bg-bg lg:shadow-[0_0_0_1px_rgb(30_26_80/0.04),0_10px_40px_-18px_rgb(30_26_80/0.14)] dark:lg:shadow-[0_0_0_1px_rgb(255_255_255/0.05),0_10px_40px_-18px_rgb(0_0_0/0.6)]"
+        className="card-scroll flex min-w-0 flex-1 flex-col lg:m-3 lg:overflow-y-auto lg:overscroll-contain lg:rounded-[28px] lg:bg-bg lg:shadow-[0_0_0_1px_rgb(44_51_61/0.04),0_10px_40px_-18px_rgb(44_51_61/0.12)] dark:lg:shadow-[0_0_0_1px_rgb(255_255_255/0.05),0_10px_40px_-18px_rgb(0_0_0/0.6)]"
       >
         <ScrollRootContext.Provider value={desktop ? card : null}>
           <TopBar />

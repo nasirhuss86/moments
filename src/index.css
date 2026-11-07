@@ -6,32 +6,32 @@
    TOKENS
    ========================================================================== */
 :root {
-  --bg: #fafafe;
-  --sidebar: #f4f3fc;
+  --bg: #f9f9fe;
+  --sidebar: #f2f3fa;
   --surface: #ffffff;
-  --surface-2: #f2f1f8;
-  --surface-3: #e9e8f2;
+  --surface-2: #ebeef7;
+  --surface-3: #e4e8f3;
   --primary: #4938f5;
   --primary-hover: #3928de;
-  --primary-soft: #ebe8fe;
-  --primary-soft-fg: #3f2fe6;
-  --fg: #171727;
-  --muted: #77778b;
-  --subtle: #a3a3b5;
-  --border: #ebeaf2;
-  --skeleton: #eeedf5;
+  --primary-soft: rgb(0 91 194 / 0.1);
+  --primary-soft-fg: #005bc2;
+  --fg: #2c333d;
+  --muted: #595f6a;
+  --subtle: #8e94a2;
+  --border: #dfe3ec;
+  --skeleton: #eff1f6;
   --danger: #e5484d;
-  --scrim: rgb(14 14 26 / 0.34);
+  --scrim: rgb(28 35 45 / 0.34);
 
   /* Glass */
   --glass-tint: rgb(255 255 255 / 0.62);
   --glass-tint-hover: rgb(255 255 255 / 0.8);
   --glass-surface: rgb(255 255 255 / 0.9);
-  --glass-hairline: rgb(23 23 39 / 0.06);
+  --glass-hairline: rgb(44 51 61 / 0.06);
   --rim-hi: rgb(255 255 255 / 0.95);
   --rim-lo: rgb(255 255 255 / 0.55);
-  --rim-drop: rgb(30 26 80 / 0.07);
-  --rim-drop-deep: rgb(30 26 80 / 0.12);
+  --rim-drop: rgb(44 51 61 / 0.07);
+  --rim-drop-deep: rgb(44 51 61 / 0.12);
 
   /* Pure liquid-glass material from the Apple Pencil tool dock. */
   --liquid-glass-tint: rgb(255 255 255 / 0.14);
@@ -54,20 +54,20 @@
 }
 
 .dark {
-  --bg: #111116;
-  --sidebar: #17171f;
-  --surface: #1d1d27;
-  --surface-2: #1f1f29;
-  --surface-3: #2a2935;
+  --bg: #0c0e12;
+  --sidebar: #121419;
+  --surface: #181a1f;
+  --surface-2: #1e2025;
+  --surface-3: #24262b;
   --primary: #8275ff;
   --primary-hover: #9488ff;
-  --primary-soft: rgb(130 117 255 / 0.16);
-  --primary-soft-fg: #b3aaff;
-  --fg: #f5f5fa;
-  --muted: #a2a1b2;
-  --subtle: #6f6e80;
-  --border: #2a2935;
-  --skeleton: #1f1f2a;
+  --primary-soft: rgb(77 155 255 / 0.16);
+  --primary-soft-fg: #4d9bff;
+  --fg: #f8f8f8;
+  --muted: #a0a5b2;
+  --subtle: #6b7280;
+  --border: #3c4048;
+  --skeleton: #121419;
   --danger: #ff6369;
   --scrim: rgb(0 0 0 / 0.55);
 
@@ -500,7 +500,7 @@ button:disabled {
   box-shadow:
     0 0 0 0.5px var(--glass-hairline),
     0 1px 3px var(--rim-drop),
-    0 32px 80px -24px rgb(30 26 80 / 0.28);
+    0 32px 80px -24px rgb(44 51 61 / 0.28);
 }
 .dark .sheet-surface {
   box-shadow:
