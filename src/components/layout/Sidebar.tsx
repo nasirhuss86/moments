@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ArrowRight, ChevronDown, Infinity as InfinityIcon, LayoutDashboard, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, Sparkles } from 'lucide-react';
 import { useSession } from '../../stores/session';
 import { useLibrary } from '../../stores/library';
 import { cn, formatBytes } from '../../utils/format';
@@ -16,10 +16,7 @@ export function Sidebar() {
   const photos = useLibrary((s) => s.photos);
   const files = useLibrary((s) => s.files);
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  // There's no fixed quota; the bar shows usage on a log scale up to 1 TB.
   const used = photos.reduce((n, p) => n + p.bytes, 0) + files.reduce((n, f) => n + f.bytes, 0);
-  const limit: number | null = null;
-  const pct = used ? Math.min(100, Math.max(4, (Math.log10(used) / 12) * 100)) : 0;
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col bg-sidebar px-4 pb-5 pt-8 lg:flex">
@@ -52,23 +49,28 @@ export function Sidebar() {
 
       <div className="mx-3.5 mt-6 h-px bg-line" />
 
-      <section aria-label="Storage" className="mt-5 px-3.5">
-        <p className="text-[13px] font-medium text-muted">Storage</p>
-        <p className="mt-2 text-[13px] font-medium text-fg">{formatBytes(used)} used</p>
-        <div className="mt-2.5 flex items-center gap-2.5">
-          <div
-            className="h-[5px] flex-1 overflow-hidden rounded-full bg-primary-soft"
-            role="progressbar"
-            aria-valuenow={Math.round(pct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Storage used"
-          >
-            <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
+      <section aria-label="Storage" className="mt-5 px-2.5">
+        <div className="rounded-[18px] border border-line bg-surface px-3 py-3 shadow-[0_8px_22px_-20px_rgba(23,23,39,0.65)]">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-7 shrink-0 place-items-center rounded-[10px] bg-primary-soft text-primary">
+              <HardDrive size={15} strokeWidth={2} aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold leading-none text-fg">Storage</p>
+              <p className="mt-1.5 truncate text-[10px] leading-none text-muted">Encrypted library</p>
+            </div>
           </div>
-          {!limit && <InfinityIcon size={15} className="text-fg/70" aria-label="Unlimited" />}
+
+          <div className="mt-3.5 flex items-baseline gap-1.5">
+            <p className="text-[20px] font-bold leading-none tracking-[-0.045em] tabular-nums text-fg">{formatBytes(used)}</p>
+            <span className="text-[10.5px] font-medium text-muted">used</span>
+          </div>
+
+          <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-2.5 text-[10.5px] font-semibold text-primary-soft-fg">
+            <InfinityIcon size={14} strokeWidth={2} aria-hidden />
+            <span>Unlimited plan</span>
+          </div>
         </div>
-        <p className="mt-2 text-[12.5px] text-muted">Unlimited plan</p>
       </section>
 
       <div className="mt-auto">
