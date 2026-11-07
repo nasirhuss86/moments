@@ -109,7 +109,7 @@ async function listFiles(root, current = root) {
   const entries = await readdir(current, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
-    if (entry.isSymbolicLink() || entry.name.startsWith('.') || entry.name === 'cookies.txt') continue;
+    if (entry.isSymbolicLink() || entry.name.startsWith('.') || entry.name === 'cookies.txt' || entry.name.toLowerCase().endsWith('.info.json')) continue;
     const path = join(current, entry.name);
     if (entry.isDirectory()) files.push(...await listFiles(root, path));
     else if (entry.isFile() && !/\.(info\.json|aria2|part|ytdl)$/i.test(entry.name)) files.push(path);
@@ -171,7 +171,7 @@ async function downloadJob(job, dir, cookiePath, report) {
     } });
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
-    const args = ['--newline', '--no-part', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--output', output];
+    const args = ['--newline', '--no-part', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
 
@@ -272,6 +272,7 @@ async function uploadFile(job, file, state, report, index, totalFiles) {
       label: job.label || undefined,
       artist: file.metadata?.artist || file.metadata?.uploader || undefined,
       album: file.metadata?.album || file.metadata?.playlist_title || undefined,
+      folder: file.metadata?.isPlaylist ? cleanName(file.metadata.playlist_title || job.jobName) : undefined,
       durationSec: file.metadata?.durationSec || file.metadata?.duration || thumbnail?.durationSec,
       thumbType: thumbnail ? 'image/jpeg' : undefined,
     };
@@ -381,7 +382,16 @@ async function runJob(job) {
         const infoPath = `${file.path.replace(/\.[^.]+$/, '')}.info.json`;
         try {
           const info = JSON.parse(await readFile(infoPath, 'utf8'));
-          file.metadata = { title: info.title, artist: info.artist, uploader: info.uploader, album: info.album, playlist_title: info.playlist_title, duration: info.duration };
+          const playlistTitle = info.playlist_title || (info.playlist_index != null ? info.playlist : undefined);
+          file.metadata = {
+            title: info.track || info.title,
+            artist: info.artist || (Array.isArray(info.artists) ? info.artists.join(', ') : undefined) || info.creator || info.uploader,
+            uploader: info.uploader,
+            album: info.album || info.release_title || playlistTitle,
+            playlist_title: playlistTitle,
+            isPlaylist: Boolean(playlistTitle || info.playlist_index != null || Number(info.playlist_count) > 1),
+            duration: info.duration,
+          };
         } catch { /* direct downloads and torrents may not include metadata */ }
       }
       if (job.config.outputMode === 'audio_mp3') await report({ stage: 'Embed metadata', stageNum: 3, progress: 70, detail: 'Metadata and artwork are ready' });
