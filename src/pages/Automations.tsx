@@ -356,7 +356,7 @@ function AutomationCard({
 
 export default function Automations() {
   const toast = useUi((state) => state.toast);
-  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, automations: [], jobs: [] });
+  const [data, setData] = useState<AutomationData>({ runnerOnline: false, automations: [], jobs: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
@@ -453,22 +453,16 @@ export default function Automations() {
       <div className="mt-5 flex flex-wrap items-center gap-2.5">
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.runnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', data.runnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          Railway runner {data.runnerOnline ? 'online' : 'offline'}
-        </span>
-        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.colabRunnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
-          <span className={cn('size-1.5 rounded-full', data.colabRunnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          Colab YouTube worker {data.colabRunnerOnline ? 'online' : 'offline'}
+          Azure runner {data.runnerOnline ? 'online' : 'offline'}
         </span>
         <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">|</span> {completedCount} completed</span>
       </div>
 
-      {(!data.runnerOnline || !data.colabRunnerOnline) && (
+      {!data.runnerOnline && (
         <div className="mt-4 flex gap-3 rounded-[17px] border border-[#e5a622]/20 bg-[#e5a622]/[0.07] p-3.5 text-[12.5px] leading-relaxed text-muted">
           <AlertCircle size={17} className="mt-0.5 shrink-0 text-[#b8800c]" />
           <div>
-            {!data.runnerOnline && <p>Website, torrent, and direct URL jobs wait for the Railway runner.</p>}
-            {!data.colabRunnerOnline && <p>YouTube jobs wait for the Colab worker.</p>}
-            <a className="mt-1 inline-block font-semibold text-primary hover:underline" href="https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb" target="_blank" rel="noreferrer">Open the YouTube Colab runner</a>
+            <p>Automation jobs wait until the Azure runner reconnects.</p>
           </div>
         </div>
       )}
@@ -477,7 +471,7 @@ export default function Automations() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary"><Workflow size={18} /></span>
         <div className="text-[12.5px] leading-relaxed text-muted">
           <p className="font-semibold text-fg">Supported pipeline steps</p>
-          YouTube downloads run from the Colab worker; other supported yt-dlp websites, torrents, and direct media URLs run on Railway. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
+          Website, torrent, and direct media jobs run on the Azure runner. YouTube may still restrict downloads from datacenter IPs. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
         </div>
       </div>
 

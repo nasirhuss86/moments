@@ -47,7 +47,6 @@ export interface AutomationJobItem {
 
 export interface AutomationData {
   runnerOnline: boolean;
-  colabRunnerOnline: boolean;
   automations: AutomationItem[];
   jobs: AutomationJobItem[];
 }

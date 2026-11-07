@@ -153,14 +153,6 @@ function publicJob(row: JobRow, sourceUrl: string) {
   };
 }
 
-function executionTarget(sourceUrl: string, sourceType: SourceType) {
-  if (sourceType !== 'yt-dlp') return 'railway';
-  const host = new URL(sourceUrl).hostname.toLowerCase();
-  const isYoutube = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') ||
-    host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com');
-  return isYoutube ? 'colab' : 'railway';
-}
-
 async function ownedAutomation(c: Ctx, id: string) {
   const row = await c.env.DB.prepare(
     `SELECT a.*, k.key_prefix, k.revoked AS key_revoked FROM automations a
@@ -200,13 +192,12 @@ automations.get('/automations', requireAuth, async (c) => {
        JOIN automations a ON a.id = j.automation_id WHERE j.owner_id = ?
        ORDER BY j.created_at DESC LIMIT 100`,
     ).bind(ownerId).all<JobRow>(),
-    c.env.DB.prepare(`SELECT id, last_seen_at FROM automation_runner_status WHERE id IN ('default', 'colab')`).all<{ id: string; last_seen_at: number }>(),
+    c.env.DB.prepare(`SELECT id, last_seen_at FROM automation_runner_status WHERE id = 'azure'`).all<{ id: string; last_seen_at: number }>(),
   ]);
   const jobs = await Promise.all(jobRows.results.map(async (row) => publicJob(row, await openSecret(c.env, row.source_enc))));
   const runnerSeen = new Map(runnerRows.results.map((runner) => [runner.id, runner.last_seen_at]));
   return c.json({
-    runnerOnline: (runnerSeen.get('default') || 0) > now() - 90_000,
-    colabRunnerOnline: (runnerSeen.get('colab') || 0) > now() - 90_000,
+    runnerOnline: (runnerSeen.get('azure') || 0) > now() - 90_000,
     automations: automationRows.results.map((row) => ({
       id: row.id,
       name: row.name,
@@ -300,7 +291,7 @@ automations.post('/automations/:id/jobs', requireAuth, async (c) => {
   const label = typeof b.label === 'string' ? b.label.trim().slice(0, 120) : '';
   const id = newId('job');
   const t = now();
-  const jobConfig = { ...config, executionTarget: executionTarget(sourceUrl, config.sourceType) };
+  const jobConfig = config;
   await c.env.DB.prepare(
     `INSERT INTO automation_jobs (id, automation_id, owner_id, job_name, category, label, source_enc, config_json, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
@@ -340,27 +331,22 @@ automations.delete('/automations/jobs/:id', requireAuth, async (c) => {
 automations.get('/automations/runner/next', async (c) => {
   await requireRunner(c);
   const id = runnerId(c);
-  const worker = c.req.query('worker') || 'railway';
-  if (worker !== 'railway' && worker !== 'colab') fail(400, 'Unknown automation worker');
-  const statusId = worker === 'colab' ? 'colab' : 'default';
+  const worker = c.req.query('worker') || 'azure';
+  if (worker !== 'azure') fail(400, 'Only the Azure automation runner is supported');
   const t = now();
   await c.env.DB.prepare(
     `INSERT INTO automation_runner_status (id, last_seen_at) VALUES (?, ?)
      ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
-  ).bind(statusId, t).run();
+  ).bind('azure', t).run();
   const job = await c.env.DB.prepare(
     `UPDATE automation_jobs SET status = 'running', runner_id = ?, stage = 'Starting', heartbeat_at = ?, updated_at = ?
      WHERE id = (
        SELECT id FROM automation_jobs
        WHERE status = 'queued'
-         AND COALESCE(
-           json_extract(config_json, '$.executionTarget'),
-           CASE WHEN json_extract(config_json, '$.sourceType') = 'yt-dlp' THEN 'colab' ELSE 'railway' END
-         ) = ?
        ORDER BY created_at ASC LIMIT 1
      ) AND status = 'queued'
      RETURNING *`,
-  ).bind(id, t, t, worker).first<JobRow>();
+  ).bind(id, t, t).first<JobRow>();
   if (!job) return c.json({ job: null });
 
   const automation = await c.env.DB.prepare(
@@ -377,7 +363,7 @@ automations.get('/automations/runner/next', async (c) => {
     const cookiesText = automation.cookies_enc ? await openSecret(c.env, automation.cookies_enc) : null;
     const apiKey = await openSecret(c.env, automation.api_key_enc);
     const sourceUrl = await openSecret(c.env, job.source_enc);
-    const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom> & { executionTarget?: string };
+    const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom>;
     const totalStages = config.outputMode === 'audio_mp3' ? 4 : 3;
     await c.env.DB.prepare(`UPDATE automation_jobs SET total_stages = ? WHERE id = ?`).bind(totalStages, job.id).run();
     const resumeState = job.runner_state_enc ? JSON.parse(await openSecret(c.env, job.runner_state_enc)) : null;

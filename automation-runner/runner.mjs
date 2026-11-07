@@ -10,7 +10,7 @@ const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
 const dataDir = resolve(process.env.AUTOMATION_DATA_DIR || '/data');
 const pollMs = Math.max(1000, Number(process.env.AUTOMATION_POLL_MS) || 5000);
 const runnerId = `runner_${randomUUID().replaceAll('-', '')}`;
-const workerKind = process.env.AUTOMATION_WORKER_KIND === 'colab' ? 'colab' : 'railway';
+const workerKind = 'azure';
 const partSize = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -505,6 +505,13 @@ async function runJob(job) {
 
 async function main() {
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const jobsDir = join(dataDir, 'jobs');
+  await mkdir(jobsDir, { recursive: true, mode: 0o700 });
+  const abandoned = await readdir(jobsDir, { withFileTypes: true });
+  for (const entry of abandoned) {
+    await rm(join(jobsDir, entry.name), { recursive: true, force: true });
+  }
+  if (abandoned.length) console.log('Removed ' + abandoned.length + ' temporary job workspace(s) from the previous runner session.');
   console.log('Moments ' + workerKind + ' automation runner ' + runnerId + ' connected to ' + apiUrl);
   while (true) {
     try {
@@ -520,13 +527,18 @@ async function main() {
       } catch (error) {
         if (error.message === 'Job cancelled') {
           console.log('[' + job.id + '] cancelled by user');
-          continue;
+        } else {
+          console.error('[' + job.id + '] failed: ' + error.message);
+          await workerRequest('/automations/runner/jobs/' + job.id + '/complete', {
+            method: 'POST',
+            body: JSON.stringify({ error: String(error.message || 'Automation failed').slice(0, 1000) }),
+          }).catch((updateError) => console.error('[' + job.id + '] could not report failure: ' + updateError.message));
         }
-        console.error('[' + job.id + '] failed: ' + error.message);
-        await workerRequest('/automations/runner/jobs/' + job.id + '/complete', {
-          method: 'POST',
-          body: JSON.stringify({ error: String(error.message || 'Automation failed').slice(0, 1000) }),
-        }).catch((updateError) => console.error('[' + job.id + '] could not report failure: ' + updateError.message));
+      } finally {
+        const jobDir = join(dataDir, 'jobs', job.id.replace(/[^A-Za-z0-9_-]/g, '_'));
+        await rm(jobDir, { recursive: true, force: true }).catch((error) => {
+          console.error('[' + job.id + '] temporary-file cleanup failed: ' + error.message);
+        });
       }
     } catch (error) {
       console.error('Runner poll failed: ' + error.message);

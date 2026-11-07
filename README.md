@@ -61,26 +61,15 @@ src/pages/           Photos · Albums · AlbumDetail · Favorites · Recent · S
 
 `npx wrangler dev --env test` runs the same app against local R2 instead of archive.org, which is handy for testing.
 
-## Railway deployment
+## Production deployment: Cloudflare Worker + Azure VM
 
-The frontend can run on Railway, while the API, D1 database, scheduled jobs, and Internet Archive storage remain on Cloudflare. This keeps the existing Worker bindings and database intact. Railway serves the frontend and proxies `/api/*` to the deployed Worker on the same origin, so the browser's current API paths and session cookies continue to work. Moving the API and database fully to Railway would require replacing the Cloudflare Worker/D1 backend.
+The Cloudflare Worker hosts the API, D1 database, scheduled jobs, and Internet Archive integration. The Azure VM serves the web app and runs the single automation runner.
 
-### Deploy the web app
+### Deploy the Cloudflare Worker and Azure VM
 
-1. Deploy the Cloudflare Worker first: create a production D1 database, put its ID in `wrangler.toml`, set the Worker secrets, then run `npm run deploy`.
-2. Create a Railway service from this repository with the repository root as its root directory. Railway will build the root `Dockerfile`.
-3. Set `CLOUDFLARE_API_ORIGIN` to the deployed Worker origin, for example `https://moments.example.workers.dev`. Use the origin only, without `/api` or a trailing path.
-4. Generate a Railway public domain and set the service healthcheck path to `/health`.
+1. Deploy Worker/API changes with `npm run deploy`.
+2. Pushing to `main` triggers GitHub Actions to rebuild the app and runner on the Azure VM. Configure the `AZURE_HOST`, `AZURE_USER`, `AZURE_SSH_KEY`, `AZURE_KNOWN_HOSTS`, `AZURE_DOMAIN`, and `AUTOMATION_RUNNER_TOKEN` repository secrets.
 
-The container listens on Railway's injected `PORT`, serves the Vite `dist` build with SPA routing, and streams `/api/*` requests to the Worker.
+The Azure app and runner are managed together by `compose.azure.yaml`.
 
-### Run the automation runner on Railway
-
-Create a second Railway service from the same repository and set its root directory to `automation-runner`. It uses `automation-runner/Dockerfile`. Attach a Railway volume at `/data` to preserve resumable job downloads, and set these variables:
-
-- `AUTOMATION_API_URL`: the public origin of the Railway web service, such as `https://moments-production.up.railway.app`.
-- `AUTOMATION_RUNNER_TOKEN`: the same high-entropy value configured as the Cloudflare Worker secret with `npx wrangler secret put AUTOMATION_RUNNER_TOKEN`.
-- `AUTOMATION_DATA_DIR`: `/data`.
-- `RAILWAY_RUN_UID`: `0`. The container entrypoint fixes volume directory ownership, then drops the runner process to the unprivileged `node` user.
-
-The runner does not need a public domain. The Railway web service must have `CLOUDFLARE_API_ORIGIN` set, and the Worker must be deployed with the matching runner token before jobs are queued.
+All supported job types run on the Azure runner. Local media workspaces are deleted after success, failure, or cancellation; encrypted resume state stays in D1. YouTube may still restrict requests from datacenter IPs.

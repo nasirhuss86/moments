@@ -22,7 +22,7 @@ Automation jobs are processed as plaintext on the trusted runner before the runn
 
    For local Wrangler development from Docker Desktop, use `http://host.docker.internal:8790` for `AUTOMATION_API_URL`. Put the same token in `.dev.vars.test` when using `wrangler dev --env test`, or `.dev.vars` for the default environment.
 
-3. Keep `automation-runner/data` on persistent storage. It holds in-progress downloads so interrupted jobs can resume. The runner deletes job files after successful uploads.
+3. Keep `automation-runner/data` on persistent storage. The runner deletes each job workspace after success, failure, or cancellation, and clears abandoned workspaces when it restarts. Resume state remains encrypted in D1; a resumed job re-downloads local media as needed.
 
 ## Supported automation settings
 
@@ -35,13 +35,8 @@ Automation jobs are processed as plaintext on the trusted runner before the runn
 Each runner handles one job at a time. The compose service has CPU, memory, process, and filesystem limits. Users can select supported steps and settings; arbitrary code execution is intentionally excluded.
 
 
-## YouTube downloads from Google Colab
+## Azure runner
 
-YouTube jobs are routed to the Colab worker because YouTube can block datacenter download IPs. Other website, torrent, and direct URL jobs can run on the self-hosted Azure runner.
+The Azure VM runs one long-lived runner for website, YouTube, torrent, and direct media jobs. It polls the Cloudflare Worker API for queued jobs and uploads encrypted parts directly to the user's library. The runner is included in `compose.azure.yaml` and is deployed with the web app by `.github/workflows/deploy-azure.yml`.
 
-1. Open the Moments YouTube worker notebook: https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb
-2. Use the same AUTOMATION_RUNNER_TOKEN configured in the Cloudflare Moments Worker and paste it when prompted. The notebook asks each runtime session and does not save the token in the notebook.
-3. Run all notebook cells and leave the final cell running. The app shows whether the Colab worker is online.
-4. The worker receives the saved cookies for each job from Moments and uploads encrypted parts directly to the library. Download work uses the Colab runtime disk, so keep the runtime active until a job completes. If Colab disconnects, start the notebook again and resume the job in Moments.
-
-Enter your deployed Moments HTTPS URL in the notebook setup cell each time you start the Colab runner.
+The runner's local job directory is temporary. It is removed after every terminal job outcome and cleared on runner startup. Encrypted resumable state remains in D1; retrying a failed job may download its source again. YouTube can still restrict requests from Azure datacenter IPs, so saved cookies may not bypass every block.
