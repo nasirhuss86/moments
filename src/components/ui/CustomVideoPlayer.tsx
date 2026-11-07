@@ -52,7 +52,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [duration, setDuration] = useState(0);
   const [bufferedEnd, setBufferedEnd] = useState(0);
   const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  // Browsers allow delayed autoplay reliably when playback starts muted.
+  const [isMuted, setIsMuted] = useState(autoPlay);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showControls, setShowControls] = useState(true);
@@ -268,6 +269,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         src={src}
         poster={poster}
         autoPlay={autoPlay}
+        muted={isMuted}
         playsInline
         preload="metadata"
         onLoadedData={onLoadedData}
