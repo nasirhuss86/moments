@@ -66,7 +66,7 @@ export default function Sharing() {
   const inactive = (links ?? []).filter((l) => !active.includes(l));
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full">
       <PageHeader className="pt-4 lg:pt-3" title="Sharing" subtitle="Links, shared albums and public collections" />
 
       <section className="mt-8">

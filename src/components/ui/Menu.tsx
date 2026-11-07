@@ -81,7 +81,7 @@ export function Popover({ anchor, open, onClose, children, align = 'end', width 
   return createPortal(
     <div
       ref={ref}
-      className={cn('glass-surface anim-menu-in fixed z-[90] rounded-[20px] p-1.5', className)}
+      className={cn('liquid-glass liquid-glass-panel anim-menu-in fixed z-[90] rounded-[20px] p-1.5', className)}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width, transformOrigin: pos?.origin }}
     >
       {children}
@@ -132,7 +132,7 @@ function MenuList({ items, onDone, large }: { items: MenuEntry[]; onDone: () => 
           >
             {it.icon && <it.icon size={large ? 20 : 17} strokeWidth={2} className={it.danger ? '' : 'text-muted'} aria-hidden />}
             <span className="flex-1 truncate">{it.label}</span>
-            {it.checked && <span className="size-2 rounded-full bg-primary" aria-label="selected" />}
+            {it.checked && <span className="size-2 rounded-full bg-primary-soft-fg" aria-label="selected" />}
           </button>
         ),
       )}
