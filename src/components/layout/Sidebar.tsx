@@ -50,17 +50,17 @@ export function Sidebar() {
       <div className="mx-3.5 mt-6 h-px bg-line" />
 
       <section aria-label="Storage" className="mt-6 px-2">
-        <div className="glass-surface relative isolate overflow-hidden rounded-[20px] p-3.5">
-          <div aria-hidden className="pointer-events-none absolute -right-8 -top-9 size-24 rounded-full bg-primary/15 blur-2xl" />
+        <div className="relative isolate overflow-hidden rounded-[20px] border border-[rgb(172_178_191/0.32)] bg-[linear-gradient(145deg,rgb(255_255_255/0.68)_0%,rgb(242_243_250/0.48)_100%)] p-3.5 shadow-[0_18px_42px_-30px_rgb(44_51_61/0.28)] backdrop-blur-[24px] dark:border-[rgb(60_64_72/0.55)] dark:bg-[linear-gradient(135deg,rgb(36_38_43/0.5)_0%,rgb(8_10_14/0.3)_100%)] dark:shadow-[0_10px_40px_rgb(0_0_0/0.42)]">
+          <div aria-hidden className="pointer-events-none absolute -right-8 -top-9 size-24 rounded-full bg-[#005bc2]/[0.06] blur-2xl dark:bg-[#4d9bff]/[0.08]" />
           <div className="relative">
             <div className="flex items-center gap-2.5">
-              <span className="glass glass-active size-8 !shrink-0 !gap-0 !rounded-[12px]">
+              <span className="glass size-8 !shrink-0 !gap-0 !rounded-[12px] text-[#005bc2] dark:text-[#4d9bff]">
                 <HardDrive size={16} strokeWidth={2} aria-hidden />
               </span>
               <div className="min-w-0">
                 <p className="text-[12.5px] font-semibold leading-tight text-fg">Storage</p>
                 <p className="mt-1 flex items-center gap-1 text-[10px] leading-none text-muted">
-                  <LockKeyhole size={10} strokeWidth={2} aria-hidden />
+                  <LockKeyhole size={10} strokeWidth={2} className="text-[#005bc2] dark:text-[#4d9bff]" aria-hidden />
                   <span>Encrypted library</span>
                 </p>
               </div>
@@ -71,9 +71,9 @@ export function Sidebar() {
               <span className="text-[10.5px] font-medium text-muted">used</span>
             </div>
 
-            <div className="mt-3.5 flex items-center justify-between rounded-[12px] bg-fg/[0.035] px-2.5 py-2 dark:bg-white/[0.045]">
+            <div className="mt-3.5 flex items-center justify-between rounded-[12px] border border-[rgb(172_178_191/0.18)] bg-[rgb(235_238_247/0.55)] px-2.5 py-2 dark:border-[rgb(60_64_72/0.65)] dark:bg-[rgb(24_26_31/0.58)]">
               <span className="text-[10px] font-medium text-muted">Your plan</span>
-              <span className="flex items-center gap-1 text-[10.5px] font-semibold text-primary-soft-fg">
+              <span className="flex items-center gap-1 text-[10.5px] font-semibold text-[#005bc2] dark:text-[#4d9bff]">
                 <InfinityIcon size={13} strokeWidth={2.2} aria-hidden />
                 <span>Unlimited</span>
               </span>
