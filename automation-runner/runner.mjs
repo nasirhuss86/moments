@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { lookup } from 'node:dns/promises';
 
 const apiUrl = (process.env.AUTOMATION_API_URL || '').replace(/\/$/, '');
@@ -503,7 +504,51 @@ async function runJob(job) {
   }
 }
 
+function startColabWorkerPool() {
+  const configured = Number.parseInt(process.env.AUTOMATION_COLAB_WORKERS || '3', 10);
+  const workerCount = Math.max(1, Math.min(3, Number.isFinite(configured) ? configured : 3));
+  const workers = new Map();
+  const restartTimers = new Set();
+  let stopping = false;
+
+  const startWorker = (index) => {
+    const workerEnv = {
+      ...process.env,
+      AUTOMATION_COLAB_WORKER_CHILD: '1',
+      AUTOMATION_DATA_DIR: join(dataDir, 'colab-worker-' + (index + 1)),
+    };
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: workerEnv, stdio: 'inherit' });
+    workers.set(index, child);
+    child.on('error', (error) => console.error('[colab-pool] worker ' + (index + 1) + ' failed to start: ' + error.message));
+    child.on('exit', (code, signal) => {
+      if (workers.get(index) === child) workers.delete(index);
+      if (stopping) return;
+      console.warn('[colab-pool] worker ' + (index + 1) + ' exited (code=' + code + ', signal=' + signal + '); restarting in 5 seconds');
+      const timer = setTimeout(() => {
+        restartTimers.delete(timer);
+        startWorker(index);
+      }, 5000);
+      restartTimers.add(timer);
+    });
+  };
+
+  const stopWorkers = () => {
+    if (stopping) return;
+    stopping = true;
+    for (const timer of restartTimers) clearTimeout(timer);
+    for (const child of workers.values()) child.kill('SIGTERM');
+  };
+  process.once('SIGINT', stopWorkers);
+  process.once('SIGTERM', stopWorkers);
+
+  console.log('[colab-pool] starting ' + workerCount + ' isolated YouTube job workers');
+  for (let index = 0; index < workerCount; index++) startWorker(index);
+}
 async function main() {
+  if (workerKind === 'colab' && process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1') {
+    startColabWorkerPool();
+    return;
+  }
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   const jobsDir = join(dataDir, 'jobs');
   await mkdir(jobsDir, { recursive: true, mode: 0o700 });

@@ -20,7 +20,6 @@
       AUTOMATION_API_URL: ${AUTOMATION_API_URL:-https://moments.moments-cloud-storage.workers.dev}
       AUTOMATION_RUNNER_TOKEN: ${AUTOMATION_RUNNER_TOKEN:?Set AUTOMATION_RUNNER_TOKEN in .env.azure}
       AUTOMATION_DATA_DIR: /data
-      AUTOMATION_HEADFUL: "1"
       HOME: /home/node
       TMPDIR: /tmp
       XDG_CONFIG_HOME: /tmp/.config

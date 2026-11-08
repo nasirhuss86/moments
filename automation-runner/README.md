@@ -32,7 +32,7 @@ Automation jobs are processed as plaintext on the trusted runner before the runn
 - **Output** can keep the source, extract MP3 audio, or select the best available video.
 - Every completed file is encrypted by the runner and uploaded in resumable 16 MiB parts.
 
-Each runner handles one job at a time. The compose service has CPU, memory, process, and filesystem limits. Users can select supported steps and settings; arbitrary code execution is intentionally excluded.
+Each runner handles one job at a time. The Colab setup notebook starts three independent workers with separate temporary workspaces, allowing up to three queued YouTube jobs to run in parallel. The Azure controller uses headless Chromium. Its Compose service has CPU, memory, process, and filesystem limits. Users can select supported steps and settings; arbitrary code execution is intentionally excluded.
 
 
 ## Azure controller and Colab YouTube runtime
@@ -41,4 +41,4 @@ The Azure VM runs one automation controller. It runs torrent, direct media, and 
 
 An administrator configures the private Drive notebook URL and Google Cookie-Editor JSON in Automations. The cookie export is encrypted at rest in D1. Use **Copy setup cell** to put the API URL and runner token into the notebook copy before saving it. Keep that notebook private; its setup cell contains the runner token. YouTube `cookies.txt` saved on an individual automation remains separate and is passed to yt-dlp in Colab.
 
-The Azure keeper and the Colab worker are deployed together by `.github/workflows/deploy-azure.yml`. The Azure image includes Playwright Chromium and Xvfb. The runner removes each temporary job directory after success, failure, or cancellation; Colab's runtime disk is also ephemeral. Encrypted resumable state remains in D1, and retries may download the source again.
+The Azure keeper and the Colab worker are deployed together by `.github/workflows/deploy-azure.yml`. The Azure image includes Playwright Chromium and runs the Colab keeper headlessly. The runner removes each temporary job directory after success, failure, or cancellation; Colab's runtime disk is also ephemeral. Encrypted resumable state remains in D1, and retries may download the source again.

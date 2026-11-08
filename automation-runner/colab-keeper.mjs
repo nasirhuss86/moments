@@ -106,10 +106,10 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     const cookies = parseCookies(config.cookiesJson);
     if (!cookies.length) throw new Error('The saved Google cookie export has no usable cookies.');
     state.browser = await chromium.launch({
-      headless: false,
+      headless: true,
       args: [
         '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
-        '--disable-blink-features=AutomationControlled', '--disable-infobars', '--window-size=1280,800',
+        '--disable-blink-features=AutomationControlled', '--disable-infobars',
       ],
     });
     state.browser.on('disconnected', () => { state.browser = null; });
@@ -119,9 +119,11 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     await state.page.goto(config.notebookUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await sleep(8_000);
     if (isGoogleSignIn(state.page.url())) throw new Error('Google sign-in is required. Refresh the Colab cookie export in Automations.');
-    await dismissColabDialogs(state.page);
     await state.page.bringToFront().catch(() => {});
-    await state.page.keyboard.press('Control+F9');
+    await state.page.keyboard.press('Control+F9').catch((error) => {
+      console.warn('[colab-keeper] Run all shortcut failed: ' + error.message);
+    });
+    await dismissColabDialogs(state.page);
     state.signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).digest('hex');
     state.launchedAt = Date.now();
     state.lastBrowserHeartbeat = 0;
