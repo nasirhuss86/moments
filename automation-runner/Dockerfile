@@ -12,6 +12,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npm install --omit=dev --no-package-lock \
   && npx playwright install --with-deps chromium
 COPY runner.mjs ./runner.mjs
+COPY youtube-policy.mjs ./youtube-policy.mjs
 COPY colab-keeper.mjs ./colab-keeper.mjs
 COPY runner-entrypoint.sh /usr/local/bin/runner-entrypoint.sh
 RUN chmod 755 /usr/local/bin/runner-entrypoint.sh \

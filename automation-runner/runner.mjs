@@ -5,6 +5,7 @@ import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/pr
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lookup } from 'node:dns/promises';
+import { runYoutubePlayerFallback } from './youtube-policy.mjs';
 
 const apiUrl = (process.env.AUTOMATION_API_URL || '').replace(/\/$/, '');
 const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
@@ -133,6 +134,22 @@ function runProcess(command, args, { cwd, onLine, signal } = {}) {
   });
 }
 
+async function runYoutubeDlp(args, options) {
+  if (process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1' || process.env.AUTOMATION_FLOCK_AVAILABLE === '0') return runProcess('yt-dlp', args, options);
+  const lockPath = join(dirname(dataDir), 'youtube-download.lock');
+  const lockArgs = [
+    '--exclusive', '--wait', '21600', lockPath,
+    'sh', '-c', 'sleep 12; exec "$@"', 'moments-youtube', 'yt-dlp', ...args,
+  ];
+  try {
+    return await runProcess('flock', lockArgs, options);
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('spawn flock ENOENT')) throw error;
+    console.warn('[youtube] flock is unavailable; running this request without shared pacing.');
+    return runProcess('yt-dlp', args, options);
+  }
+}
+
 function throttledProgress(report, makeValues) {
   let lastPercent = -1;
   let lastSentAt = 0;
@@ -226,14 +243,22 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
     const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
-    if (isYouTubeUrl(job.sourceUrl)) args.push('--force-ipv4', '--retries', '5', '--fragment-retries', '5');
+    if (isYouTubeUrl(job.sourceUrl)) args.push(
+      '--force-ipv4', '--sleep-requests', '1.5', '--sleep-interval', '12', '--max-sleep-interval', '20',
+      '--retries', '10', '--fragment-retries', '10', '--extractor-retries', '5',
+      '--retry-sleep', 'extractor:exp=10:120:2', '--retry-sleep', 'http:exp=5:60:2',
+    );
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
-    else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
+    else if (job.config.outputMode === 'video_best') {
+      args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
+      if (isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
+        args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 16 -s 16 -c');
+      }
+    }
 
     if (job.config.embedMetadata) args.push('--embed-metadata');
     if (job.config.includeSubtitles) args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'all', '--sub-format', 'srt');
     if (cookiePath) args.push('--cookies', cookiePath);
-    args.push('--', job.sourceUrl);
     const reportDownloadProgress = throttledProgress(report, (percent) => ({
       progress: Math.min(45, Math.floor(percent * 0.45)),
       detail: 'Downloading ' + percent + '%',
@@ -242,25 +267,42 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       const percent = /(?:download:)?\s*(\d{1,3}(?:\.\d+)?)%/.exec(line);
       if (percent) reportDownloadProgress(Number(percent[1]));
     };
-    try {
-      await runProcess('yt-dlp', args, { cwd: dir, signal, onLine: onDownloadLine });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!job.config.includeSubtitles || !message.includes('Unable to download video subtitles')) throw error;
-      for (const file of await listFiles(dir).catch(() => [])) {
-        if (/\.(srt|vtt)$/i.test(file)) await rm(file, { force: true });
+    const youtube = isYouTubeUrl(job.sourceUrl);
+    const executeYtDlp = (attemptArgs) => youtube
+      ? runYoutubeDlp(attemptArgs, { cwd: dir, signal, onLine: onDownloadLine })
+      : runProcess('yt-dlp', attemptArgs, { cwd: dir, signal, onLine: onDownloadLine });
+    const runAttempt = async (playerArgs) => {
+      const attemptArgs = [...args, ...playerArgs, '--', job.sourceUrl];
+      try {
+        await executeYtDlp(attemptArgs);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!job.config.includeSubtitles || !message.includes('Unable to download video subtitles')) throw error;
+        for (const file of await listFiles(dir).catch(() => [])) {
+          if (/\.(srt|vtt)$/i.test(file)) await rm(file, { force: true });
+        }
+        const fallbackArgs = attemptArgs.slice();
+        for (const flag of ['--write-subs', '--write-auto-subs']) {
+          const index = fallbackArgs.indexOf(flag);
+          if (index >= 0) fallbackArgs.splice(index, 1);
+        }
+        for (const flag of ['--sub-langs', '--sub-format']) {
+          const index = fallbackArgs.indexOf(flag);
+          if (index >= 0) fallbackArgs.splice(index, 2);
+        }
+        console.warn('[' + job.id + '] Subtitle endpoint rate-limited; retrying the media download without subtitles.');
+        await executeYtDlp(fallbackArgs);
       }
-      const fallbackArgs = args.slice();
-      for (const flag of ['--write-subs', '--write-auto-subs']) {
-        const index = fallbackArgs.indexOf(flag);
-        if (index >= 0) fallbackArgs.splice(index, 1);
-      }
-      for (const flag of ['--sub-langs', '--sub-format']) {
-        const index = fallbackArgs.indexOf(flag);
-        if (index >= 0) fallbackArgs.splice(index, 2);
-      }
-      console.warn('[' + job.id + '] Subtitle endpoint rate-limited; retrying the media download without subtitles.');
-      await runProcess('yt-dlp', fallbackArgs, { cwd: dir, signal, onLine: onDownloadLine });
+    };
+    if (youtube) {
+      await runYoutubePlayerFallback(runAttempt, async (_error, nextAttempt) => {
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          if (entry.isFile() && /\.(part|ytdl)$/i.test(entry.name)) await rm(join(dir, entry.name), { force: true });
+        }
+        console.warn('[' + job.id + '] YouTube download failed; retrying with player profile ' + (nextAttempt + 1) + '/3.');
+      });
+    } else {
+      await runAttempt([]);
     }
   }
   return await listFiles(dir);
@@ -553,6 +595,22 @@ function startColabWorkerPool() {
 }
 async function main() {
   if (workerKind === 'colab' && process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1') {
+    let aria2Available = false;
+    let flockAvailable = false;
+    try { await runProcess('aria2c', ['--version'], { cwd: process.cwd() }); aria2Available = true; } catch {}
+    try { await runProcess('flock', ['--version'], { cwd: process.cwd() }); flockAvailable = true; } catch {}
+    if (!aria2Available || !flockAvailable) {
+      const packages = [!aria2Available ? 'aria2' : null, !flockAvailable ? 'util-linux' : null].filter(Boolean);
+      try {
+        await runProcess('apt-get', ['install', '-y', '-qq', '--no-install-recommends', ...packages], { cwd: process.cwd() });
+        if (!aria2Available) { await runProcess('aria2c', ['--version'], { cwd: process.cwd() }); aria2Available = true; }
+        if (!flockAvailable) { await runProcess('flock', ['--version'], { cwd: process.cwd() }); flockAvailable = true; }
+      } catch {
+        console.warn('[colab-pool] optional aria2/util-linux install failed; continuing with available download tools.');
+      }
+    }
+    process.env.AUTOMATION_ARIA2_AVAILABLE = aria2Available ? '1' : '0';
+    process.env.AUTOMATION_FLOCK_AVAILABLE = flockAvailable ? '1' : '0';
     try {
       await runProcess('python3', ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-U', '--pre', 'yt-dlp[default]'], { cwd: process.cwd() });
       const version = await runProcess('yt-dlp', ['--version'], { cwd: process.cwd() });
