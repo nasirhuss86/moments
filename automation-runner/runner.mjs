@@ -44,6 +44,12 @@ async function assertPublicUrl(value, allowMagnet = false) {
   if (!addresses.length || addresses.some((entry) => isPrivateAddress(entry.address))) throw new Error('The source host did not resolve to a public address.');
 }
 
+function isYouTubeUrl(value) {
+  const host = new URL(value).hostname.toLowerCase();
+  return host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') ||
+    host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com');
+}
+
 async function workerRequest(path, options = {}) {
   const response = await fetch(apiUrl + '/api' + path, {
     ...options,
@@ -220,6 +226,7 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
     const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
+    if (isYouTubeUrl(job.sourceUrl)) args.push('--force-ipv4', '--retries', '5', '--fragment-retries', '5');
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else if (job.config.outputMode === 'video_best') args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
 
@@ -546,6 +553,13 @@ function startColabWorkerPool() {
 }
 async function main() {
   if (workerKind === 'colab' && process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1') {
+    try {
+      await runProcess('python3', ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-U', '--pre', 'yt-dlp[default]'], { cwd: process.cwd() });
+      const version = await runProcess('yt-dlp', ['--version'], { cwd: process.cwd() });
+      console.log('[colab-pool] using yt-dlp ' + version.trim());
+    } catch {
+      console.warn('[colab-pool] nightly update unavailable; using the installed yt-dlp version');
+    }
     startColabWorkerPool();
     return;
   }
