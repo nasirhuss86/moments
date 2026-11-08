@@ -135,12 +135,14 @@ async function serveStatic(req, res, pathname) {
   }
 
   const isAsset = decodedPath.startsWith('/assets/');
+  const isYoutubeSetup = decodedPath === '/moments_youtube_setup.ipynb';
   res.writeHead(200, {
-    'content-type': mimeTypes.get(extname(filePath).toLowerCase()) || 'application/octet-stream',
+    'content-type': isYoutubeSetup ? 'application/x-ipynb+json; charset=utf-8' : mimeTypes.get(extname(filePath).toLowerCase()) || 'application/octet-stream',
     'content-length': info.size,
     'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
+    ...(isYoutubeSetup ? { 'access-control-allow-origin': '*' } : {}),
   });
   if (req.method === 'HEAD') {
     res.end();
