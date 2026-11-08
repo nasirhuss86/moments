@@ -20,4 +20,4 @@ RUN chmod 755 /usr/local/bin/runner-entrypoint.sh \
 USER node
 ENV AUTOMATION_DATA_DIR=/data
 ENTRYPOINT ["/usr/local/bin/runner-entrypoint.sh"]
-CMD ["xvfb-run", "-a", "node", "runner.mjs"]
+CMD ["node", "runner.mjs"]
