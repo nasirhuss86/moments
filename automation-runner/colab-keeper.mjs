@@ -120,7 +120,7 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     await sleep(8_000);
     if (isGoogleSignIn(state.page.url())) throw new Error('Google sign-in is required. Refresh the Colab cookie export in Automations.');
     await state.page.bringToFront().catch(() => {});
-    const runAllButton = state.page.getByRole('button', { name: 'Run all', exact: true }).first();
+    const runAllButton = state.page.getByRole('button', { name: 'Run all' }).first();
     try {
       await runAllButton.waitFor({ state: 'visible', timeout: 45_000 });
       await runAllButton.click({ timeout: 15_000 });
