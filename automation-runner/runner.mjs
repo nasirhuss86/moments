@@ -268,11 +268,13 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       if (percent) reportDownloadProgress(Number(percent[1]));
     };
     const youtube = isYouTubeUrl(job.sourceUrl);
+    const downloadUrl = new URL(job.sourceUrl);
+    if (downloadUrl.hostname.toLowerCase() === 'music.youtube.com') downloadUrl.hostname = 'www.youtube.com';
     const executeYtDlp = (attemptArgs) => youtube
       ? runYoutubeDlp(attemptArgs, { cwd: dir, signal, onLine: onDownloadLine })
       : runProcess('yt-dlp', attemptArgs, { cwd: dir, signal, onLine: onDownloadLine });
     const runAttempt = async (playerArgs) => {
-      const attemptArgs = [...args, ...playerArgs, '--', job.sourceUrl];
+      const attemptArgs = [...args, ...playerArgs, '--', downloadUrl.toString()];
       try {
         await executeYtDlp(attemptArgs);
       } catch (error) {
