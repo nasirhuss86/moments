@@ -120,9 +120,15 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     await sleep(8_000);
     if (isGoogleSignIn(state.page.url())) throw new Error('Google sign-in is required. Refresh the Colab cookie export in Automations.');
     await state.page.bringToFront().catch(() => {});
-    await state.page.keyboard.press('Control+F9').catch((error) => {
-      console.warn('[colab-keeper] Run all shortcut failed: ' + error.message);
-    });
+    const runAllButton = state.page.getByRole('button', { name: 'Run all', exact: true }).first();
+    if (await runAllButton.count().catch(() => 0)) {
+      await runAllButton.click({ timeout: 15_000 });
+      console.log('[colab-keeper] clicked the Colab Run all button');
+    } else {
+      await state.page.keyboard.press('Control+F9').catch((error) => {
+        console.warn('[colab-keeper] Run all shortcut failed: ' + error.message);
+      });
+    }
     await dismissColabDialogs(state.page);
     state.signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
     state.launchedAt = Date.now();
