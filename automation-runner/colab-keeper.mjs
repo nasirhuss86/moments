@@ -124,7 +124,7 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
       console.warn('[colab-keeper] Run all shortcut failed: ' + error.message);
     });
     await dismissColabDialogs(state.page);
-    state.signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).digest('hex');
+    state.signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
     state.launchedAt = Date.now();
     state.lastBrowserHeartbeat = 0;
     state.lastRestartAt = Date.now();
@@ -147,7 +147,7 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
           continue;
         }
 
-        const signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).digest('hex');
+        const signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
         if (!state.page || state.page.isClosed() || !state.browser?.isConnected() || state.signature !== signature) {
           await openNotebook(config);
         }

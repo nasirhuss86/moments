@@ -395,7 +395,7 @@ function ColabKeeperSettings({
     setCopying(true);
     try {
       const setup = await fetchColabSetupToken();
-      const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`].join('\n');
+      const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`, `RUNNER_URL = ${JSON.stringify(window.location.origin + '/moments-runner.mjs')}`].join('\n');
       await navigator.clipboard.writeText(cell);
       toast('Connection details copied');
     } catch (reason) {
@@ -442,7 +442,7 @@ function ColabKeeperSettings({
 
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
         <p><span className="font-semibold text-fg">1.</span> Download the template, use Colab’s Upload tab to open it, then save a private copy to Google Drive.</p>
-        <p><span className="font-semibold text-fg">2.</span> Copy the connection details below into the setup cell in your saved copy, then save it.</p>
+        <p><span className="font-semibold text-fg">2.</span> Copy the three connection values below into the setup cell in your saved copy, then save it.</p>
         <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide your Google sign-in cookies.</p>
       </div>
 

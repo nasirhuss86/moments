@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 public/moments_youtube_setup.ipynb
+public/moments-runner.mjs
 
 # Editor directories and files
 .vscode/*
