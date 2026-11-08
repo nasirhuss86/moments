@@ -35,7 +35,7 @@
       - ALL
     security_opt:
       - no-new-privileges:true
-    pids_limit: 128
+    pids_limit: 256
     mem_limit: 4g
     cpus: 2.0
 
