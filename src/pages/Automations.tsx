@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle, CheckCircle2, Clock3, Copy, ExternalLink, FileAudio, FileVideo,
+  AlertCircle, CheckCircle2, Clock3, Copy, Download, FileAudio, FileVideo,
   Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
   Save, Settings2, Trash2, Upload, Workflow, X,
 } from 'lucide-react';
@@ -441,7 +441,7 @@ function ColabKeeperSettings({
       </div>
 
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
-        <p><span className="font-semibold text-fg">1.</span> Open the setup template, sign in, and save a private copy to Google Drive.</p>
+        <p><span className="font-semibold text-fg">1.</span> Download the template, use Colab’s Upload tab to open it, then save a private copy to Google Drive.</p>
         <p><span className="font-semibold text-fg">2.</span> Copy the connection details below into the setup cell in your saved copy, then save it.</p>
         <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide your Google sign-in cookies.</p>
       </div>
@@ -460,8 +460,8 @@ function ColabKeeperSettings({
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" size="sm" icon={Save} disabled={saving || !notebookUrl.trim()}>{saving ? 'Saving…' : 'Save connection'}</Button>
           <Button type="button" size="sm" icon={copying ? undefined : Copy} onClick={() => void copySetupCell()} disabled={copying}>{copying ? 'Copying…' : 'Copy connection details'}</Button>
-          <a className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-fg/[0.05] hover:text-fg" href={`https://colab.research.google.com/notebook?url=${encodeURIComponent(`${window.location.origin}/moments_youtube_setup.ipynb`)}`} target="_blank" rel="noreferrer">
-            Open setup template <ExternalLink size={13} />
+          <a className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-fg/[0.05] hover:text-fg" href="/moments_youtube_setup.ipynb" download="moments_youtube_setup.ipynb">
+            Download setup template <Download size={13} />
           </a>
           {settings.configured && <button type="button" className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-danger/10 hover:text-danger" onClick={() => void removeSettings()} disabled={saving}><Trash2 size={13} /> Disconnect</button>}
         </div>

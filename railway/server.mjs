@@ -142,7 +142,6 @@ async function serveStatic(req, res, pathname) {
     'cache-control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
-    ...(isYoutubeSetup ? { 'access-control-allow-origin': '*' } : {}),
   });
   if (req.method === 'HEAD') {
     res.end();
