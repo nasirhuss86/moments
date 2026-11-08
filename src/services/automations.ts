@@ -47,11 +47,24 @@ export interface AutomationJobItem {
 
 export interface AutomationData {
   runnerOnline: boolean;
+  colabRunnerOnline: boolean;
+  colabConfigured: boolean;
+  isAdmin: boolean;
+  colabSettings: {
+    configured: boolean;
+    notebookUrl: string;
+    cookieCount: number;
+    updatedAt: number | null;
+  } | null;
   automations: AutomationItem[];
   jobs: AutomationJobItem[];
 }
 
 export const fetchAutomations = () => get<AutomationData>('/automations');
+export const saveColabSettings = (notebookUrl: string, cookiesJson?: string) =>
+  post<{ ok: boolean; configured: boolean; notebookUrl: string; cookieCount: number; updatedAt: number }>('/automations/colab-settings', { notebookUrl, cookiesJson });
+export const deleteColabSettings = () => del<{ ok: boolean }>('/automations/colab-settings');
+export const fetchColabSetupToken = () => get<{ apiUrl: string; token: string }>('/automations/colab-setup-token');
 
 export function createAutomation(input: {
   name: string;

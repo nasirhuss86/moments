@@ -10,7 +10,7 @@ const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
 const dataDir = resolve(process.env.AUTOMATION_DATA_DIR || '/data');
 const pollMs = Math.max(1000, Number(process.env.AUTOMATION_POLL_MS) || 5000);
 const runnerId = `runner_${randomUUID().replaceAll('-', '')}`;
-const workerKind = 'azure';
+const workerKind = process.env.AUTOMATION_WORKER_KIND === 'colab' ? 'colab' : 'azure';
 const partSize = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -513,6 +513,15 @@ async function main() {
   }
   if (abandoned.length) console.log('Removed ' + abandoned.length + ' temporary job workspace(s) from the previous runner session.');
   console.log('Moments ' + workerKind + ' automation runner ' + runnerId + ' connected to ' + apiUrl);
+  if (workerKind === 'azure') {
+    const { startColabKeeper } = await import('./colab-keeper.mjs');
+    startColabKeeper({ apiUrl, runnerToken });
+  }
+  const heartbeat = setInterval(() => {
+    void workerRequest('/automations/runner/heartbeat?worker=' + workerKind, { method: 'POST' })
+      .catch((error) => console.warn('Runner heartbeat failed: ' + error.message));
+  }, 30_000);
+  heartbeat.unref?.();
   while (true) {
     try {
       const { job } = await workerRequest('/automations/runner/next?worker=' + workerKind);

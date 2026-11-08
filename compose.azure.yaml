@@ -20,8 +20,9 @@
       AUTOMATION_API_URL: ${AUTOMATION_API_URL:-https://moments.moments-cloud-storage.workers.dev}
       AUTOMATION_RUNNER_TOKEN: ${AUTOMATION_RUNNER_TOKEN:?Set AUTOMATION_RUNNER_TOKEN in .env.azure}
       AUTOMATION_DATA_DIR: /data
-      HOME: /tmp
+      HOME: /home/node
       TMPDIR: /tmp
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     volumes:
       - ./automation-runner/data:/data
     read_only: true

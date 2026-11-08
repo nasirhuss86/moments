@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle, CheckCircle2, Clock3, FileAudio, FileVideo, Globe, KeyRound,
-  LoaderCircle, Magnet, Play, Plus, RefreshCw, Settings2, Trash2, Upload,
-  Workflow, X,
+  AlertCircle, CheckCircle2, Clock3, Copy, ExternalLink, FileAudio, FileVideo,
+  Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
+  Save, Settings2, Trash2, Upload, Workflow, X,
 } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button, IconButton } from '../components/ui/Button';
@@ -13,12 +13,15 @@ import { keystore } from '../services/vault';
 import { createApiKey, revokeApiKey } from '../services/developer';
 import {
   cancelAutomationJob,
+  deleteColabSettings,
   deleteAutomationJob,
   createAutomation,
   deleteAutomation,
+  fetchColabSetupToken,
   fetchAutomations,
   queueAutomationJob,
   resumeAutomationJob,
+  saveColabSettings,
   updateAutomation,
   type AutomationConfig,
   type AutomationData,
@@ -354,9 +357,122 @@ function AutomationCard({
   );
 }
 
+function ColabKeeperSettings({
+  settings,
+  online,
+  onSaved,
+  toast,
+}: {
+  settings: NonNullable<AutomationData['colabSettings']>;
+  online: boolean;
+  onSaved: () => Promise<void>;
+  toast: (message: string) => void;
+}) {
+  const [notebookUrl, setNotebookUrl] = useState(settings.notebookUrl);
+  const [cookiesJson, setCookiesJson] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      await saveColabSettings(notebookUrl.trim(), cookiesJson.trim() || undefined);
+      setCookiesJson('');
+      await onSaved();
+      toast('Colab keeper settings saved');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not save the Colab settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const copySetupCell = async () => {
+    setError('');
+    setCopying(true);
+    try {
+      const setup = await fetchColabSetupToken();
+      const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`].join('\n');
+      await navigator.clipboard.writeText(cell);
+      toast('Private notebook setup cell copied');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not copy the setup cell.');
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const removeSettings = async () => {
+    if (!window.confirm('Disconnect the Colab keeper and remove its saved Google cookies?')) return;
+    setError('');
+    setSaving(true);
+    try {
+      await deleteColabSettings();
+      setNotebookUrl('');
+      setCookiesJson('');
+      await onSaved();
+      toast('Colab keeper disconnected');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not remove the Colab settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldClass = 'mt-1.5 w-full rounded-[14px] border border-line bg-surface px-3.5 py-2.5 text-[13px] text-fg outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-primary/15';
+
+  return (
+    <section className="mt-5 rounded-[20px] border border-line bg-surface p-4 shadow-[0_0_0_1px_var(--border)] sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-fg/[0.045] text-primary"><LockKeyhole size={19} /></span>
+          <div>
+            <h2 className="text-[15px] font-bold text-fg">YouTube Colab keeper</h2>
+            <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Azure keeps a signed-in Colab notebook running. YouTube jobs execute in that Colab runtime; other sources stay on Azure.</p>
+          </div>
+        </div>
+        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', online ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
+          <span className={cn('size-1.5 rounded-full', online ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
+          {online ? 'Colab runtime connected' : settings.configured ? 'Waiting for Colab runtime' : 'Setup required'}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
+        <p><span className="font-semibold text-fg">1.</span> Open the template and save a private copy to Google Drive.</p>
+        <p><span className="font-semibold text-fg">2.</span> Copy the setup cell below, replace the notebook’s API/token cell, then save.</p>
+        <p><span className="font-semibold text-fg">3.</span> Paste the Drive notebook URL and export your Google cookies as Cookie-Editor JSON.</p>
+      </div>
+
+      <form onSubmit={(event) => void save(event)} className="mt-4 grid gap-3">
+        <label className="block text-[12.5px] font-semibold text-fg">
+          Your private Colab notebook URL
+          <input className={fieldClass} type="url" required value={notebookUrl} onChange={(event) => setNotebookUrl(event.target.value)} placeholder="https://colab.research.google.com/drive/…" />
+        </label>
+        <label className="block text-[12.5px] font-semibold text-fg">
+          Google account cookies {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} saved</span>}
+          <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a new Cookie-Editor JSON export only to replace it.' : 'Paste the Cookie-Editor JSON export for your Google / Colab sign-in.'} spellCheck={false} />
+          <span className="mt-1 block font-normal leading-relaxed text-muted">Google session cookies are separate from each pipeline’s YouTube cookies.txt. They are encrypted before storage and cleared from this form after saving.</span>
+        </label>
+        {error && <p role="alert" className="text-[12.5px] text-danger">{error}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary" size="sm" icon={Save} disabled={saving || !notebookUrl.trim()}>{saving ? 'Saving…' : 'Save connection'}</Button>
+          <Button type="button" size="sm" icon={copying ? undefined : Copy} onClick={() => void copySetupCell()} disabled={copying}>{copying ? 'Copying…' : 'Copy setup cell'}</Button>
+          <a className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-fg/[0.05] hover:text-fg" href="https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb" target="_blank" rel="noreferrer">
+            Open template <ExternalLink size={13} />
+          </a>
+          {settings.configured && <button type="button" className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-danger/10 hover:text-danger" onClick={() => void removeSettings()} disabled={saving}><Trash2 size={13} /> Disconnect</button>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 export default function Automations() {
   const toast = useUi((state) => state.toast);
-  const [data, setData] = useState<AutomationData>({ runnerOnline: false, automations: [], jobs: [] });
+  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, colabConfigured: false, isAdmin: false, colabSettings: null, automations: [], jobs: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
@@ -455,6 +571,10 @@ export default function Automations() {
           <span className={cn('size-1.5 rounded-full', data.runnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
           Azure runner {data.runnerOnline ? 'online' : 'offline'}
         </span>
+        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.colabRunnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
+          <span className={cn('size-1.5 rounded-full', data.colabRunnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
+          Colab YouTube worker {data.colabRunnerOnline ? 'online' : 'offline'}
+        </span>
         <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">|</span> {completedCount} completed</span>
       </div>
 
@@ -471,9 +591,11 @@ export default function Automations() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary"><Workflow size={18} /></span>
         <div className="text-[12.5px] leading-relaxed text-muted">
           <p className="font-semibold text-fg">Supported pipeline steps</p>
-          Website, torrent, and direct media jobs run on the Azure runner. YouTube may still restrict downloads from datacenter IPs. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
+          Torrent and direct media jobs, plus non-YouTube websites, run on Azure. YouTube jobs run in the administrator-connected Colab runtime to use Google’s network; those jobs wait until Colab is connected. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
         </div>
       </div>
+
+      {data.isAdmin && data.colabSettings && <ColabKeeperSettings settings={data.colabSettings} online={data.colabRunnerOnline} onSaved={() => refresh(true)} toast={toast} />}
 
       {loadError && <p role="alert" className="mt-4 rounded-[14px] bg-danger/10 px-4 py-3 text-[13px] text-danger">{loadError}</p>}
 
