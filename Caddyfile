@@ -1,4 +1,7 @@
 ﻿{$DOMAIN} {
   encode zstd gzip
+  @youtube_setup path /moments_youtube_setup.ipynb
+  header @youtube_setup Access-Control-Allow-Origin "*"
+  header @youtube_setup Content-Type "application/x-ipynb+json"
   reverse_proxy app:3000
 }
