@@ -244,7 +244,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
   const path = `${randomId(26)}.bin`;
   let result: Awaited<ReturnType<typeof replicate>> | undefined;
   try {
-    result = await replicate(c.env, path, data);
+    result = await replicate(c.env, item.owner_id, path, data);
   } catch (e) {
     fail(503, (e as Error).message);
   }
@@ -255,7 +255,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
     if (landed.length) {
       await c.env.DB.batch(
         landed.map((x) =>
-          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at) VALUES (?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now()),
+          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now(), data.byteLength),
         ),
       );
     }

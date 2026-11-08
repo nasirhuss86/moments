@@ -271,27 +271,59 @@ export function randomId(len = 12) {
  * Reserves room for one more object in this account. Containers (archive.org
  * items) fill up to the file and byte limits, then a new identifier is opened.
  */
-export async function allocate(env: Env, accountId: string, size: number, s?: StorageSettings): Promise<{ container: string; first: boolean }> {
+export async function allocate(env: Env, account: StorageAccount, ownerId: string, size: number, s?: StorageSettings): Promise<{ container: string; first: boolean }> {
   const { maxFilesPerItem: maxFiles, maxBytesPerItem: maxBytes } = s ?? (await getSettings(env));
-  for (let attempt = 0; attempt < 4; attempt++) {
+  if (maxFiles < 1 || size > maxBytes) throw new Error('This chunk exceeds the configured storage item capacity');
+  for (let attempt = 0; attempt < 8; attempt++) {
     const open = await env.DB.prepare(
-      `SELECT identifier FROM storage_items WHERE account_id = ? AND sealed = 0 AND file_count + 1 <= ? AND bytes + ? <= ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT identifier, file_count FROM storage_items
+       WHERE account_id = ? AND owner_id = ? AND sealed = 0 AND file_count + 1 <= ? AND bytes + ? <= ?
+       ORDER BY shard_number DESC, created_at DESC LIMIT 1`,
     )
-      .bind(accountId, maxFiles, size, maxBytes)
-      .first<{ identifier: string }>();
+      .bind(account.id, ownerId, maxFiles, size, maxBytes)
+      .first<{ identifier: string; file_count: number }>();
     if (open) {
-      const res = await env.DB.prepare(`UPDATE storage_items SET file_count = file_count + 1, bytes = bytes + ? WHERE identifier = ? AND file_count + 1 <= ? AND bytes + ? <= ?`)
-        .bind(size, open.identifier, maxFiles, size, maxBytes)
-        .run();
-      if (res.meta.changes === 1) return { container: open.identifier, first: false };
+      const reserved = await env.DB.prepare(
+        `UPDATE storage_items SET file_count = file_count + 1, bytes = bytes + ?
+         WHERE identifier = ? AND account_id = ? AND owner_id = ? AND sealed = 0 AND file_count + 1 <= ? AND bytes + ? <= ?
+         RETURNING file_count`,
+      )
+        .bind(size, open.identifier, account.id, ownerId, maxFiles, size, maxBytes)
+        .first<{ file_count: number }>();
+      if (reserved) return { container: open.identifier, first: reserved.file_count === 1 };
       continue;
     }
-    await env.DB.prepare(`UPDATE storage_items SET sealed = 1 WHERE account_id = ? AND sealed = 0 AND file_count >= ?`).bind(accountId, maxFiles).run();
-    const identifier = `${env.IA_ITEM_PREFIX}-${randomId(14)}`;
-    await env.DB.prepare(`INSERT INTO storage_items (identifier, provider, account_id, file_count, bytes, sealed, created_at) VALUES (?, 'internet-archive', ?, 1, ?, 0, ?)`)
-      .bind(identifier, accountId, size, Date.now())
+
+    await env.DB.prepare(
+      `UPDATE storage_items SET sealed = 1 WHERE account_id = ? AND owner_id = ? AND sealed = 0
+       AND (file_count >= ? OR bytes + ? > ?)`,
+    ).bind(account.id, ownerId, maxFiles, size, maxBytes).run();
+
+    // Derive the next shard in SQL and insert it idempotently. Concurrent first
+    // chunks for the same user/account converge on the same shard instead of
+    // creating one Archive.org item per upload request.
+    const shardRow = await env.DB.prepare(
+      `SELECT COALESCE(MAX(shard_number), 0) + 1 AS shard FROM storage_items WHERE account_id = ? AND owner_id = ?`,
+    ).bind(account.id, ownerId).first<{ shard: number }>();
+    const shard = Number(shardRow?.shard) || 1;
+    const accountSuffix = account.id === 'acc_env' ? '' : `-${account.id}`;
+    const identifier = `${ownerId}${accountSuffix}${shard > 1 ? `-${shard}` : ''}`;
+    if (!/^[A-Za-z0-9_-]{5,80}$/.test(identifier)) throw new Error('The user storage identifier is not valid for Archive.org');
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO storage_items (identifier, provider, account_id, owner_id, shard_number, file_count, bytes, sealed, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)`,
+    )
+      .bind(identifier, account.provider, account.id, ownerId, shard, Date.now())
       .run();
-    return { container: identifier, first: true };
+    const reserved = await env.DB.prepare(
+      `UPDATE storage_items SET file_count = file_count + 1, bytes = bytes + ?
+       WHERE identifier = ? AND account_id = ? AND owner_id = ? AND shard_number = ? AND sealed = 0
+         AND file_count + 1 <= ? AND bytes + ? <= ?
+       RETURNING file_count`,
+    )
+      .bind(size, identifier, account.id, ownerId, shard, maxFiles, size, maxBytes)
+      .first<{ file_count: number }>();
+    if (reserved) return { container: identifier, first: reserved.file_count === 1 };
   }
   throw new Error('Could not allocate storage');
 }
@@ -300,9 +332,20 @@ export async function release(env: Env, container: string, size: number) {
   await env.DB.prepare(`UPDATE storage_items SET file_count = MAX(0, file_count - 1), bytes = MAX(0, bytes - ?) WHERE identifier = ?`).bind(size, container).run();
 }
 
+async function discardWrittenObject(env: Env, account: StorageAccount, container: string, path: string, size: number) {
+  try {
+    await providerFor(env, account).delete(container, path);
+    await release(env, container, size);
+  } catch {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(container, path, account.provider, account.id, Date.now(), size).run().catch(() => {});
+  }
+}
+
 /** Writes one chunk to an account: reserve room, upload, give the room back on failure. */
-async function writeTo(env: Env, a: StorageAccount, path: string, data: ArrayBuffer, s: StorageSettings) {
-  const { container, first } = await allocate(env, a.id, data.byteLength, s);
+async function writeTo(env: Env, a: StorageAccount, ownerId: string, path: string, data: ArrayBuffer, s: StorageSettings) {
+  const { container, first } = await allocate(env, a, ownerId, data.byteLength, s);
   try {
     await providerFor(env, a, s.maxBytesPerItem).put(container, path, data, { firstInContainer: first });
     return container;
@@ -312,12 +355,12 @@ async function writeTo(env: Env, a: StorageAccount, path: string, data: ArrayBuf
   }
 }
 
-/** Uploads one chunk to every enabled account at once. */
-export async function replicate(env: Env, path: string, data: ArrayBuffer) {
+/** Uploads one encrypted chunk to every enabled account using the item's owner namespace. */
+export async function replicate(env: Env, ownerId: string, path: string, data: ArrayBuffer) {
   const accounts = await loadAccounts(env);
   if (!accounts.length) throw new Error('No storage is configured');
   const s = await getSettings(env);
-  const results = await Promise.allSettled(accounts.map((a) => writeTo(env, a, path, data, s)));
+  const results = await Promise.allSettled(accounts.map((a) => writeTo(env, a, ownerId, path, data, s)));
   const copies = results.map((r, i) => ({ account: accounts[i], container: r.status === 'fulfilled' ? r.value : null, error: r.status === 'rejected' ? String(r.reason) : null }));
   const ok = copies.filter((c) => c.container).length;
   return { copies, ok, required: Math.min(s.minCopies, accounts.length) };
@@ -384,6 +427,7 @@ export async function verifyReplicas(env: Env, ownerId: string | null, limit = 2
   )
     .bind(...(ownerId ? [ownerId, limit] : [limit]))
     .all<{ item_id: string; variant: string; part: number; account_id: string; storage_item: string; path: string }>();
+
   const served = await Promise.all(
     rows.results.map(async (r) => {
       const a = accounts.get(r.account_id);
@@ -413,12 +457,13 @@ export async function repairReplicas(env: Env, limit = 6) {
   const accounts = new Map((await loadAccounts(env)).map((a) => [a.id, a]));
   const s = await getSettings(env);
   const todo = await env.DB.prepare(
-    `SELECT r.item_id, r.variant, r.part, r.account_id, r.status, r.storage_item, r.path, b.size, b.sha256 FROM replicas r
+    `SELECT r.item_id, r.variant, r.part, r.account_id, r.status, r.storage_item, r.path, b.size, b.sha256, i.owner_id
+     FROM replicas r JOIN items i ON i.id = r.item_id
      JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
      WHERE r.status IN ('pending', 'corrupt') ORDER BY r.status = 'corrupt' DESC, r.stored_at LIMIT ?`,
   )
     .bind(limit)
-    .all<{ item_id: string; variant: string; part: number; account_id: string; status: string; storage_item: string | null; path: string | null; size: number; sha256: string | null }>();
+    .all<{ item_id: string; variant: string; part: number; account_id: string; status: string; storage_item: string | null; path: string | null; size: number; sha256: string | null; owner_id: string }>();
 
   let repaired = 0;
   let failed = 0;
@@ -441,16 +486,21 @@ export async function repairReplicas(env: Env, limit = 6) {
     }
     try {
       const path = `${randomId(26)}.bin`;
-      const container = await writeTo(env, target, path, src.data, s);
+      const container = await writeTo(env, target, t.owner_id, path, src.data, s);
       const stmts = [
         env.DB.prepare(
           `UPDATE replicas SET storage_item = ?, path = ?, status = 'ok', confirmed = ?, stored_at = ?, checked_at = ? WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ?`,
         ).bind(container, path, target.provider === 'r2' ? 1 : 0, Date.now(), Date.now(), t.item_id, t.variant, t.part, t.account_id),
       ];
+      if (t.storage_item && t.path) {
+        stmts.push(env.DB.prepare(
+          `UPDATE blobs SET storage_item = ?, path = ? WHERE item_id = ? AND variant = ? AND part = ? AND storage_item = ? AND path = ?`,
+        ).bind(container, path, t.item_id, t.variant, t.part, t.storage_item, t.path));
+      }
       // The bad copy is deleted from storage.
       if (t.status === 'corrupt' && t.storage_item && t.path) {
         stmts.push(
-          env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at) VALUES (?, ?, ?, ?, ?)`).bind(t.storage_item, t.path, target.provider, target.id, Date.now()),
+          env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`).bind(t.storage_item, t.path, target.provider, target.id, Date.now(), t.size),
         );
       }
       await env.DB.batch(stmts);
@@ -463,50 +513,72 @@ export async function repairReplicas(env: Env, limit = 6) {
 }
 
 /**
- * Moves chunks out of containers flagged for relocation (e.g. ones created by
- * test runs in archive.org's auto-expiring test collection) into normal ones in
- * the same account, then queues the old copies for deletion.
+ * Moves shared or marked containers into per-user containers before deleting
+ * the old copy. The replica mapping changes only after the destination upload
+ * succeeds, so interrupted moves remain readable and retry on the next round.
  */
 export async function relocateBatch(env: Env, limit = 4) {
   const accounts = new Map((await loadAccounts(env, true)).map((a) => [a.id, a]));
   const s = await getSettings(env);
   const rows = await env.DB.prepare(
-    `SELECT r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path FROM replicas r
-     JOIN storage_items si ON si.identifier = r.storage_item
-     WHERE si.relocate = 1 AND r.status = 'ok' LIMIT ?`,
+    `SELECT r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path, b.size, i.owner_id
+     FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item
+     JOIN items i ON i.id = r.item_id
+     JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
+     WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id) LIMIT ?`,
   )
     .bind(limit)
-    .all<{ item_id: string; variant: string; part: number; account_id: string; storage_item: string; path: string }>();
+    .all<{ item_id: string; variant: string; part: number; account_id: string; storage_item: string; path: string; size: number; owner_id: string }>();
   let moved = 0;
   for (const r of rows.results) {
     const a = accounts.get(r.account_id);
     if (!a) continue;
+    let destination: string | null = null;
+    let destinationPath: string | null = null;
     try {
       const res = await providerFor(env, a).get(r.storage_item, r.path);
       if (!res.ok) continue;
       const data = await res.arrayBuffer();
+      if (data.byteLength !== r.size) continue;
       const path = `${randomId(26)}.bin`;
-      const container = await writeTo(env, a, path, data, s);
-      await env.DB.batch([
-        env.DB.prepare(`UPDATE replicas SET storage_item = ?, path = ?, confirmed = ?, stored_at = ? WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ?`).bind(
-          container,
-          path,
-          a.provider === 'r2' ? 1 : 0,
-          Date.now(),
-          r.item_id,
-          r.variant,
-          r.part,
-          r.account_id,
-        ),
-        env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at) VALUES (?, ?, ?, ?, ?)`).bind(r.storage_item, r.path, a.provider, a.id, Date.now()),
+      destination = await writeTo(env, a, r.owner_id, path, data, s);
+      destinationPath = path;
+      const updated = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE replicas SET storage_item = ?, path = ?, confirmed = ?, stored_at = ?
+           WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ? AND storage_item = ? AND path = ? AND status = 'ok'`,
+        ).bind(destination, path, a.provider === 'r2' ? 1 : 0, Date.now(), r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path),
+        env.DB.prepare(
+          `UPDATE blobs SET storage_item = ?, path = ? WHERE item_id = ? AND variant = ? AND part = ? AND storage_item = ? AND path = ?
+           AND EXISTS (SELECT 1 FROM replicas WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ? AND storage_item = ? AND path = ? AND status = 'ok')`,
+        ).bind(destination, path, r.item_id, r.variant, r.part, r.storage_item, r.path, r.item_id, r.variant, r.part, r.account_id, destination, path),
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size)
+           SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (
+             SELECT 1 FROM replicas WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ? AND storage_item = ? AND path = ? AND status = 'ok'
+           )`,
+        ).bind(r.storage_item, r.path, a.provider, a.id, Date.now(), data.byteLength, r.item_id, r.variant, r.part, r.account_id, destination, path),
       ]);
+      if (!updated[0].meta.changes) {
+        await discardWrittenObject(env, a, destination, path, data.byteLength);
+        destination = null;
+        destinationPath = null;
+        continue;
+      }
+      destination = null;
+      destinationPath = null;
       moved++;
     } catch {
+      if (destination && destinationPath) {
+        await discardWrittenObject(env, a, destination, destinationPath, r.size);
+      }
       /* retried next round */
     }
   }
   const left = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item WHERE si.relocate = 1 AND r.status = 'ok'`,
+    `SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item
+     JOIN items i ON i.id = r.item_id
+     WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`,
   ).first<{ n: number }>();
   return { moved, remaining: left?.n ?? 0 };
 }
@@ -516,7 +588,8 @@ export async function pendingWork(env: Env) {
   const [purge, repair, relocate] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM purge_queue`).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas WHERE status IN ('pending', 'corrupt')`).first<{ n: number }>(),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item WHERE si.relocate = 1 AND r.status = 'ok'`).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item JOIN items i ON i.id = r.item_id
+       WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`).first<{ n: number }>(),
   ]);
   return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: relocate?.n ?? 0 };
 }
@@ -547,7 +620,7 @@ export async function backfillAccount(env: Env, accountId: string) {
 /** Deletes queued objects in small batches. */
 export async function processPurgeQueue(env: Env, limit = 30) {
   const accounts = new Map((await loadAccounts(env, true)).map((a) => [a.id, a]));
-  const rows = await env.DB.prepare(`SELECT storage_item, path, account_id FROM purge_queue ORDER BY queued_at LIMIT ?`).bind(limit).all<{ storage_item: string; path: string; account_id: string | null }>();
+  const rows = await env.DB.prepare(`SELECT storage_item, path, account_id, size FROM purge_queue ORDER BY queued_at LIMIT ?`).bind(limit).all<{ storage_item: string; path: string; account_id: string | null; size: number }>();
   let done = 0;
   for (const r of rows.results) {
     const a = accounts.get(r.account_id ?? 'acc_env');
@@ -556,7 +629,7 @@ export async function processPurgeQueue(env: Env, limit = 30) {
       await providerFor(env, a).delete(r.storage_item, r.path);
       await env.DB.batch([
         env.DB.prepare(`DELETE FROM purge_queue WHERE storage_item = ? AND path = ?`).bind(r.storage_item, r.path),
-        env.DB.prepare(`UPDATE storage_items SET file_count = MAX(0, file_count - 1) WHERE identifier = ?`).bind(r.storage_item),
+        env.DB.prepare(`UPDATE storage_items SET file_count = MAX(0, file_count - 1), bytes = MAX(0, bytes - ?) WHERE identifier = ? AND account_id = ?`).bind(r.size, r.storage_item, a.id),
       ]);
       done++;
     } catch {
@@ -571,8 +644,10 @@ export function purgeStatements(env: Env, ids: string[]) {
   const marks = ids.map(() => '?').join(',');
   return [
     env.DB.prepare(
-      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at)
-       SELECT r.storage_item, r.path, a.provider, r.account_id, ? FROM replicas r JOIN storage_accounts a ON a.id = r.account_id
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size)
+       SELECT r.storage_item, r.path, a.provider, r.account_id, ?, b.size FROM replicas r
+       JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
+       JOIN storage_accounts a ON a.id = r.account_id
        WHERE r.item_id IN (${marks}) AND r.storage_item IS NOT NULL`,
     ).bind(Date.now(), ...ids),
     env.DB.prepare(`DELETE FROM replicas WHERE item_id IN (${marks})`).bind(...ids),

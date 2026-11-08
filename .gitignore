@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+public/moments_youtube_setup.ipynb
 
 # Editor directories and files
 .vscode/*

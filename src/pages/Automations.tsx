@@ -186,8 +186,8 @@ function AutomationBuilder({
       )}
 
       <div className="mt-4 rounded-[15px] bg-primary-soft/55 p-3.5 text-[12.5px] leading-relaxed text-muted">
-        <p className="font-semibold text-fg">Runner access and encryption</p>
-        Source URLs, cookies, and a dedicated write key are encrypted at rest. To run while you are away, the Moments automation service passes them to the trusted runner when a job starts. The runner processes downloaded media as plaintext, then encrypts it before upload to your library; automation uploads do not use device-only encryption.
+        <p className="font-semibold text-fg">Processing and encryption</p>
+        Source URLs, cookies, and a dedicated write key are encrypted at rest. When a job starts, the service temporarily processes the media, then encrypts it before upload to your library. Automation uploads do not use device-only encryption.
       </div>
       {formError && <p role="alert" className="mt-3 text-[13px] font-medium text-danger">{formError}</p>}
       <div className="mt-4 flex justify-end gap-2">
@@ -241,7 +241,7 @@ function JobCard({
       {active && (
         <div className="mt-3.5">
           <div className="mb-1.5 flex justify-between gap-3 text-[11.5px] text-muted">
-            <span className="truncate">{job.stage || 'Waiting for runner'}{job.detail && job.stage ? ' | ' + job.detail : ''}</span>
+            <span className="truncate">{job.stage || 'Waiting for service'}{job.detail && job.stage ? ' | ' + job.detail : ''}</span>
             <span className="shrink-0 tabular-nums">{percent}%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-primary-soft">
@@ -382,9 +382,9 @@ function ColabKeeperSettings({
       await saveColabSettings(notebookUrl.trim(), cookiesJson.trim() || undefined);
       setCookiesJson('');
       await onSaved();
-      toast('Colab keeper settings saved');
+      toast('YouTube connection saved');
     } catch (reason) {
-      setError((reason as Error).message || 'Could not save the Colab settings.');
+      setError((reason as Error).message || 'Could not save the YouTube connection.');
     } finally {
       setSaving(false);
     }
@@ -397,7 +397,7 @@ function ColabKeeperSettings({
       const setup = await fetchColabSetupToken();
       const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`].join('\n');
       await navigator.clipboard.writeText(cell);
-      toast('Private notebook setup cell copied');
+      toast('Connection details copied');
     } catch (reason) {
       setError((reason as Error).message || 'Could not copy the setup cell.');
     } finally {
@@ -406,7 +406,7 @@ function ColabKeeperSettings({
   };
 
   const removeSettings = async () => {
-    if (!window.confirm('Disconnect the Colab keeper and remove its saved Google cookies?')) return;
+    if (!window.confirm('Disconnect YouTube downloads and remove the saved Google sign-in?')) return;
     setError('');
     setSaving(true);
     try {
@@ -414,9 +414,9 @@ function ColabKeeperSettings({
       setNotebookUrl('');
       setCookiesJson('');
       await onSaved();
-      toast('Colab keeper disconnected');
+      toast('YouTube connection removed');
     } catch (reason) {
-      setError((reason as Error).message || 'Could not remove the Colab settings.');
+      setError((reason as Error).message || 'Could not remove the YouTube connection.');
     } finally {
       setSaving(false);
     }
@@ -430,38 +430,38 @@ function ColabKeeperSettings({
         <div className="flex items-start gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-fg/[0.045] text-primary"><LockKeyhole size={19} /></span>
           <div>
-            <h2 className="text-[15px] font-bold text-fg">YouTube Colab keeper</h2>
-            <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Azure keeps a signed-in Colab notebook running. YouTube jobs execute in that Colab runtime; other sources stay on Azure.</p>
+          <h2 className="text-[15px] font-bold text-fg">YouTube account connection</h2>
+            <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Connect your Google account to enable YouTube downloads. Other automation jobs continue to work independently.</p>
           </div>
         </div>
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', online ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', online ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          {online ? 'Colab runtime connected' : settings.configured ? 'Waiting for Colab runtime' : 'Setup required'}
+          {online ? 'Connected' : settings.configured ? 'Waiting for connection' : 'Setup needed'}
         </span>
       </div>
 
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
-        <p><span className="font-semibold text-fg">1.</span> Open the template and save a private copy to Google Drive.</p>
-        <p><span className="font-semibold text-fg">2.</span> Copy the setup cell below, replace the notebook’s API/token cell, then save.</p>
-        <p><span className="font-semibold text-fg">3.</span> Paste the Drive notebook URL and export your Google cookies as Cookie-Editor JSON.</p>
+        <p><span className="font-semibold text-fg">1.</span> Open the setup template, sign in, and save a private copy to Google Drive.</p>
+        <p><span className="font-semibold text-fg">2.</span> Copy the connection details below into the setup cell in your saved copy, then save it.</p>
+        <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide your Google sign-in cookies.</p>
       </div>
 
       <form onSubmit={(event) => void save(event)} className="mt-4 grid gap-3">
         <label className="block text-[12.5px] font-semibold text-fg">
-          Your private Colab notebook URL
+          Your private setup URL
           <input className={fieldClass} type="url" required value={notebookUrl} onChange={(event) => setNotebookUrl(event.target.value)} placeholder="https://colab.research.google.com/drive/…" />
         </label>
         <label className="block text-[12.5px] font-semibold text-fg">
-          Google account cookies {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} saved</span>}
-          <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a new Cookie-Editor JSON export only to replace it.' : 'Paste the Cookie-Editor JSON export for your Google / Colab sign-in.'} spellCheck={false} />
-          <span className="mt-1 block font-normal leading-relaxed text-muted">Google session cookies are separate from each pipeline’s YouTube cookies.txt. They are encrypted before storage and cleared from this form after saving.</span>
+          Google sign-in {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} cookies saved</span>}
+          <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a new Cookie-Editor JSON export only to replace it.' : 'Paste the Cookie-Editor JSON export for your Google sign-in.'} spellCheck={false} />
+          <span className="mt-1 block font-normal leading-relaxed text-muted">Your Google sign-in is separate from each pipeline’s optional source cookies. It is encrypted before storage and cleared from this form after saving.</span>
         </label>
         {error && <p role="alert" className="text-[12.5px] text-danger">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" size="sm" icon={Save} disabled={saving || !notebookUrl.trim()}>{saving ? 'Saving…' : 'Save connection'}</Button>
-          <Button type="button" size="sm" icon={copying ? undefined : Copy} onClick={() => void copySetupCell()} disabled={copying}>{copying ? 'Copying…' : 'Copy setup cell'}</Button>
-          <a className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-fg/[0.05] hover:text-fg" href="https://colab.research.google.com/github/yawar-aquil/moments/blob/main/automation-runner/notebook/moments_youtube_colab.ipynb" target="_blank" rel="noreferrer">
-            Open template <ExternalLink size={13} />
+          <Button type="button" size="sm" icon={copying ? undefined : Copy} onClick={() => void copySetupCell()} disabled={copying}>{copying ? 'Copying…' : 'Copy connection details'}</Button>
+          <a className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-fg/[0.05] hover:text-fg" href={`https://colab.research.google.com/notebook?url=${encodeURIComponent(`${window.location.origin}/moments_youtube_setup.ipynb`)}`} target="_blank" rel="noreferrer">
+            Open setup template <ExternalLink size={13} />
           </a>
           {settings.configured && <button type="button" className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-danger/10 hover:text-danger" onClick={() => void removeSettings()} disabled={saving}><Trash2 size={13} /> Disconnect</button>}
         </div>
@@ -569,11 +569,11 @@ export default function Automations() {
       <div className="mt-5 flex flex-wrap items-center gap-2.5">
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.runnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', data.runnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          Azure runner {data.runnerOnline ? 'online' : 'offline'}
+          Automations {data.runnerOnline ? 'ready' : 'paused'}
         </span>
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.colabRunnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', data.colabRunnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          Colab YouTube worker {data.colabRunnerOnline ? 'online' : 'offline'}
+          YouTube downloads {data.colabRunnerOnline ? 'ready' : data.colabConfigured ? 'waiting' : 'not connected'}
         </span>
         <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">|</span> {completedCount} completed</span>
       </div>
@@ -582,7 +582,7 @@ export default function Automations() {
         <div className="mt-4 flex gap-3 rounded-[17px] border border-[#e5a622]/20 bg-[#e5a622]/[0.07] p-3.5 text-[12.5px] leading-relaxed text-muted">
           <AlertCircle size={17} className="mt-0.5 shrink-0 text-[#b8800c]" />
           <div>
-            <p>Automation jobs wait until the Azure runner reconnects.</p>
+            <p>Jobs are queued until automations are available again.</p>
           </div>
         </div>
       )}
@@ -591,7 +591,7 @@ export default function Automations() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary"><Workflow size={18} /></span>
         <div className="text-[12.5px] leading-relaxed text-muted">
           <p className="font-semibold text-fg">Supported pipeline steps</p>
-          Torrent and direct media jobs, plus non-YouTube websites, run on Azure. YouTube jobs run in the administrator-connected Colab runtime to use Google’s network; those jobs wait until Colab is connected. Pipelines also support MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by the shared runner.
+          YouTube downloads need an active account connection. Pipelines also support torrent and direct media, MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by Moments.
         </div>
       </div>
 
@@ -646,7 +646,7 @@ export default function Automations() {
           </div>
         )}
       </section>
-      <p className="mt-5 text-center text-[11.5px] leading-relaxed text-muted">The Moments automation service and runner can access saved cookies and the upload key while jobs run. Delete an automation to revoke its dedicated upload key.</p>
+      <p className="mt-5 text-center text-[11.5px] leading-relaxed text-muted">Moments can use saved source cookies and the upload key while jobs run. Delete an automation to revoke its dedicated upload key.</p>
     </div>
   );
 }

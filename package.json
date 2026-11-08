@@ -4,12 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npm run db:migrate --silent && concurrently -k -n web,api -c magenta,cyan \"vite\" \"wrangler dev --port 8790\"",
+    "dev": "npm run sync:notebook && node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npm run db:migrate --silent && concurrently -k -n web,api -c magenta,cyan \"vite\" \"wrangler dev --port 8790\"",
     "db:migrate": "wrangler d1 migrations apply moments --local",
-    "build": "tsc -b && tsc -p worker/tsconfig.json && vite build",
+    "build": "npm run sync:notebook && tsc -b && tsc -p worker/tsconfig.json && vite build",
     "start": "node railway/server.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
+    "sync:notebook": "node scripts/sync-notebook.mjs",
     "dev:automation": "node automation-runner/runner.mjs",
     "deploy": "npm run build && wrangler d1 migrations apply moments --remote && wrangler deploy",
     "test:api": "wrangler dev --env test --port 8788"

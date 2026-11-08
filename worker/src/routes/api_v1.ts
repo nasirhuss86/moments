@@ -417,8 +417,8 @@ apiV1.post('/v1/uploads/init', async (c) => {
 async function putApiUploadPart(c: Ctx, variant: 'orig' | 'thumb' | 'preview', part: number) {
   const { record } = await authenticateApiKey(c, 'write');
   const itemId = c.req.param('id');
-  const item = await c.env.DB.prepare(`SELECT parts, status FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`)
-    .bind(itemId, record.user_id).first<{ parts: string; status: string }>();
+  const item = await c.env.DB.prepare(`SELECT parts, status, owner_id FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`)
+    .bind(itemId, record.user_id).first<{ parts: string; status: string; owner_id: string }>();
   if (!item || item.status !== 'uploading') fail(404, 'Upload not found');
   const expected = Number((JSON.parse(item.parts) as { orig?: number; thumb?: number; preview?: number })[variant] || 0);
   if (!Number.isInteger(part) || part < 0 || part >= expected) fail(400, 'Invalid upload part');
@@ -431,12 +431,12 @@ async function putApiUploadPart(c: Ctx, variant: 'orig' | 'thumb' | 'preview', p
   if (existing) return c.json({ ok: true, existed: true });
 
   const path = `${randomId(26)}.bin`;
-  const result = await replicate(c.env, path, data);
+  const result = await replicate(c.env, item.owner_id, path, data);
   if (result.ok < result.required) {
     const landed = result.copies.filter((copy) => copy.container);
     if (landed.length) await c.env.DB.batch(landed.map((copy) => c.env.DB.prepare(
-      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at) VALUES (?, ?, ?, ?, ?)`,
-    ).bind(copy.container, path, copy.account.provider, copy.account.id, now())));
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(copy.container, path, copy.account.provider, copy.account.id, now(), data.byteLength)));
     fail(503, 'Storage is busy; retry this upload part');
   }
   const t = now();

@@ -301,8 +301,11 @@ admin.delete('/admin/accounts/:id', async (c) => {
   if (deleteFiles) {
     stmts.push(
       c.env.DB.prepare(
-        `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at)
-         SELECT r.storage_item, r.path, a.provider, r.account_id, ? FROM replicas r JOIN storage_accounts a ON a.id = r.account_id WHERE r.account_id = ? AND r.storage_item IS NOT NULL`,
+        `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size)
+         SELECT r.storage_item, r.path, a.provider, r.account_id, ?, b.size FROM replicas r
+         JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
+         JOIN storage_accounts a ON a.id = r.account_id
+         WHERE r.account_id = ? AND r.storage_item IS NOT NULL`,
       ).bind(now(), id),
     );
   } else {
