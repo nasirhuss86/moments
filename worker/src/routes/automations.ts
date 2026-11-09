@@ -165,12 +165,14 @@ function publicJob(row: JobRow, sourceUrl: string) {
   };
 }
 
-function executionTarget(sourceUrl: string, sourceType: SourceType) {
-  if (sourceType !== 'yt-dlp') return 'azure';
+function executionTarget(_sourceUrl: string, _sourceType: SourceType) {
+  return 'colab';
+}
+
+function isYouTubeSource(sourceUrl: string) {
   const host = new URL(sourceUrl).hostname.toLowerCase();
-  const isYoutube = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') ||
+  return host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') ||
     host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com');
-  return isYoutube ? 'colab' : 'azure';
 }
 
 function validateColabCookies(value: string) {
@@ -245,15 +247,18 @@ automations.get('/automations', requireAuth, async (c) => {
   const jobs = await Promise.all(jobRows.results.map(async (row) => publicJob(row, await openSecret(c.env, row.source_enc))));
   const runnerSeen = new Map(runnerRows.results.map((runner) => [runner.id, runner.last_seen_at]));
   const isAdmin = Boolean(userRow?.is_admin);
-  const colabConfig = isAdmin && colabRow ? JSON.parse(await openSecret(c.env, colabRow.config_enc)) as { notebookUrl: string } : null;
+  const savedColabConfig = colabRow ? JSON.parse(await openSecret(c.env, colabRow.config_enc)) as { notebookUrl: string; runtimeState?: string } : null;
+  const colabConfig = isAdmin ? savedColabConfig : null;
   return c.json({
     runnerOnline: (runnerSeen.get('azure') || 0) > now() - 90_000,
     colabRunnerOnline: (runnerSeen.get('colab') || 0) > now() - 90_000,
     colabConfigured: Boolean(colabRow),
+    colabRuntimeState: savedColabConfig?.runtimeState === 'stopped' ? 'stopped' : 'running',
     isAdmin,
     colabSettings: isAdmin ? {
       configured: Boolean(colabRow),
       notebookUrl: colabConfig?.notebookUrl || '',
+      runtimeState: colabConfig?.runtimeState === 'stopped' ? 'stopped' : 'running',
       cookieCount: colabRow?.cookie_count || 0,
       updatedAt: colabRow?.updated_at || null,
     } : null,
@@ -288,19 +293,39 @@ automations.post('/automations/colab-settings', requireAuth, requireAdmin, async
 
   const current = await c.env.DB.prepare(`SELECT config_enc FROM automation_colab_settings WHERE id = 'default'`).first<{ config_enc: string }>();
   let cookiesJson = typeof b.cookiesJson === 'string' ? b.cookiesJson.trim() : '';
+  let runtimeState: 'running' | 'stopped' = 'running';
   if (!cookiesJson && current) {
-    const existing = JSON.parse(await openSecret(c.env, current.config_enc)) as { cookiesJson?: string };
+    const existing = JSON.parse(await openSecret(c.env, current.config_enc)) as { cookiesJson?: string; runtimeState?: string };
     cookiesJson = existing.cookiesJson || '';
+    runtimeState = existing.runtimeState === 'stopped' ? 'stopped' : 'running';
+  } else if (current) {
+    const existing = JSON.parse(await openSecret(c.env, current.config_enc)) as { runtimeState?: string };
+    runtimeState = existing.runtimeState === 'stopped' ? 'stopped' : 'running';
   }
   if (!cookiesJson) fail(400, 'Add the Google account cookie export first');
   const cookieCount = validateColabCookies(cookiesJson);
-  const configEnc = await seal(c.env, JSON.stringify({ notebookUrl, cookiesJson }));
+  const configEnc = await seal(c.env, JSON.stringify({ notebookUrl, cookiesJson, runtimeState }));
   const t = now();
   await c.env.DB.prepare(
     `INSERT INTO automation_colab_settings (id, config_enc, cookie_count, updated_at) VALUES ('default', ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET config_enc = excluded.config_enc, cookie_count = excluded.cookie_count, updated_at = excluded.updated_at`,
   ).bind(configEnc, cookieCount, t).run();
   return c.json({ ok: true, configured: true, notebookUrl, cookieCount, updatedAt: t });
+});
+
+automations.post('/automations/colab-runtime', requireAuth, requireAdmin, async (c) => {
+  const b = await body<{ runtimeState?: string }>(c);
+  if (b.runtimeState !== 'running' && b.runtimeState !== 'stopped') fail(400, 'Choose running or stopped');
+  const row = await c.env.DB.prepare(`SELECT config_enc FROM automation_colab_settings WHERE id = 'default'`).first<{ config_enc: string }>();
+  if (!row) fail(409, 'Configure the private Colab notebook first');
+  const config = JSON.parse(await openSecret(c.env, row.config_enc)) as { notebookUrl: string; cookiesJson: string; runtimeState?: string };
+  const configEnc = await seal(c.env, JSON.stringify({ ...config, runtimeState: b.runtimeState }));
+  const statements = [c.env.DB.prepare(`UPDATE automation_colab_settings SET config_enc = ? WHERE id = 'default'`).bind(configEnc)];
+  if (b.runtimeState === 'stopped') statements.push(c.env.DB.prepare(
+    `UPDATE automation_jobs SET status = 'queued', resume = 1, runner_id = NULL, stage = 'Waiting for download runtime', heartbeat_at = NULL, updated_at = ? WHERE status = 'running'`,
+  ).bind(now()));
+  await c.env.DB.batch(statements);
+  return c.json({ ok: true, runtimeState: b.runtimeState });
 });
 
 automations.delete('/automations/colab-settings', requireAuth, requireAdmin, async (c) => {
@@ -447,8 +472,8 @@ automations.get('/automations/runner/colab-config', async (c) => {
   await requireRunner(c);
   const row = await c.env.DB.prepare(`SELECT config_enc, updated_at FROM automation_colab_settings WHERE id = 'default'`).first<ColabSettingsRow>();
   if (!row) return c.json({ configured: false });
-  const config = JSON.parse(await openSecret(c.env, row.config_enc)) as { notebookUrl: string; cookiesJson: string };
-  return c.json({ configured: true, notebookUrl: config.notebookUrl, cookiesJson: config.cookiesJson, updatedAt: row.updated_at });
+  const config = JSON.parse(await openSecret(c.env, row.config_enc)) as { notebookUrl: string; cookiesJson: string; runtimeState?: string };
+  return c.json({ configured: true, notebookUrl: config.notebookUrl, cookiesJson: config.cookiesJson, runtimeState: config.runtimeState === 'stopped' ? 'stopped' : 'running', updatedAt: row.updated_at });
 });
 
 automations.get('/automations/runner/status', async (c) => {
@@ -483,16 +508,16 @@ automations.get('/automations/runner/next', async (c) => {
     `INSERT INTO automation_runner_status (id, last_seen_at) VALUES (?, ?)
      ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
   ).bind(worker, t).run();
+  if (worker !== 'colab') return c.json({ job: null });
+  const colabSettings = await c.env.DB.prepare(`SELECT config_enc FROM automation_colab_settings WHERE id = 'default'`).first<{ config_enc: string }>();
+  if (!colabSettings) return c.json({ job: null });
+  const colabConfig = JSON.parse(await openSecret(c.env, colabSettings.config_enc)) as { runtimeState?: string };
+  if (colabConfig.runtimeState === 'stopped') return c.json({ job: null });
   const candidates = await c.env.DB.prepare(
     `SELECT id, source_enc, config_json FROM automation_jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 100`,
   ).all<{ id: string; source_enc: string; config_json: string }>();
   let job: JobRow | null = null;
   for (const candidate of candidates.results) {
-    const config = JSON.parse(candidate.config_json) as ReturnType<typeof configFrom> & { executionTarget?: string };
-    const target = config.executionTarget === 'azure' || config.executionTarget === 'colab'
-      ? config.executionTarget
-      : executionTarget(await openSecret(c.env, candidate.source_enc), config.sourceType);
-    if (target !== worker) continue;
     job = await c.env.DB.prepare(
       `UPDATE automation_jobs SET status = 'running', runner_id = ?, stage = 'Starting', heartbeat_at = ?, updated_at = ?
        WHERE id = ? AND status = 'queued' RETURNING *`,
@@ -517,7 +542,7 @@ automations.get('/automations/runner/next', async (c) => {
     const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom>;
     let cookiesText: string | null = null;
     let cookieSource: 'shared' | 'automation' | 'none' = 'none';
-    if (worker === 'colab' && config.sourceType === 'yt-dlp') {
+    if (worker === 'colab' && config.sourceType === 'yt-dlp' && isYouTubeSource(sourceUrl)) {
       const sharedCookies = await c.env.DB.prepare('SELECT cookies_enc FROM automation_youtube_cookies WHERE id = ?')
         .bind('default')
         .first<Pick<YoutubeCookiesRow, 'cookies_enc'>>();

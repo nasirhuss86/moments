@@ -49,10 +49,12 @@ export interface AutomationData {
   runnerOnline: boolean;
   colabRunnerOnline: boolean;
   colabConfigured: boolean;
+  colabRuntimeState: 'running' | 'stopped';
   isAdmin: boolean;
   colabSettings: {
     configured: boolean;
     notebookUrl: string;
+    runtimeState: 'running' | 'stopped';
     cookieCount: number;
     updatedAt: number | null;
   } | null;
@@ -68,6 +70,8 @@ export interface AutomationData {
 export const fetchAutomations = () => get<AutomationData>('/automations');
 export const saveColabSettings = (notebookUrl: string, cookiesJson?: string) =>
   post<{ ok: boolean; configured: boolean; notebookUrl: string; cookieCount: number; updatedAt: number }>('/automations/colab-settings', { notebookUrl, cookiesJson });
+export const setColabRuntimeState = (runtimeState: 'running' | 'stopped') =>
+  post<{ ok: boolean; runtimeState: 'running' | 'stopped' }>('/automations/colab-runtime', { runtimeState });
 export const deleteColabSettings = () => del<{ ok: boolean }>('/automations/colab-settings');
 export const saveYoutubeCookies = (cookiesText: string) =>
   post<{ ok: boolean; configured: boolean; cookieCount: number; updatedAt: number }>('/automations/youtube-cookies', { cookiesText });

@@ -6,6 +6,7 @@ export const apiV1 = new Hono<App>();
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+const API_MEDIA_PART_SIZE = 16 * 1024 * 1024;
 
 // Base64url utilities
 function b64u(bytes: ArrayBuffer | Uint8Array): string {
@@ -302,24 +303,30 @@ apiV1.get('/v1/media/:id', async (c) => {
     return new Response(decryptedBuffer, { status: 200, headers });
   }
 
-  // Multi-part video/file handling: assemble chunks
-  const decryptedChunks: ArrayBuffer[] = [];
-  let totalLength = 0;
-  for (let p = 0; p < totalParts; p++) {
-    const replica = await readReplica(c.env, itemId, variant, p, []);
-    if (!replica.data) fail(503, `Media part ${p} unavailable on storage.`);
-    const dec = await decryptChunk(replica.data!, itemKey, `${variant}:${p}`);
-    decryptedChunks.push(dec);
-    totalLength += dec.byteLength;
+  // Stream one decrypted part at a time. Assembling the whole file here can exceed
+  // a Workers isolate's memory limit for large videos.
+  const totalLength = item.size;
+  const rangeHeader = c.req.header('range');
+  let rangeStart = 0;
+  let rangeEnd = totalLength - 1;
+  const partial = Boolean(rangeHeader);
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    let start = match?.[1] ? Number.parseInt(match[1], 10) : NaN;
+    let end = match?.[2] ? Number.parseInt(match[2], 10) : NaN;
+    if (match && !match[1] && match[2]) {
+      const suffixLength = Number.parseInt(match[2], 10);
+      start = Math.max(0, totalLength - suffixLength);
+      end = totalLength - 1;
+    } else if (match && match[1] && !match[2]) {
+      end = totalLength - 1;
+    }
+    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= totalLength) {
+      return new Response('Requested range not satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${totalLength}` } });
+    }
+    rangeStart = start;
+    rangeEnd = Math.min(end, totalLength - 1);
   }
-
-  const merged = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const ch of decryptedChunks) {
-    merged.set(new Uint8Array(ch), offset);
-    offset += ch.byteLength;
-  }
-
   const headers: Record<string, string> = {
     'Content-Type': mimeType,
     'Accept-Ranges': 'bytes',
@@ -328,29 +335,36 @@ apiV1.get('/v1/media/:id', async (c) => {
     'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
     'Cache-Control': 'private, max-age=86400',
   };
+  if (isDownload) headers['Content-Disposition'] = `attachment; filename="${encodeURIComponent(fileName)}"`;
+  headers['Content-Length'] = String(rangeEnd - rangeStart + 1);
+  if (partial) headers['Content-Range'] = `bytes ${rangeStart}-${rangeEnd}/${totalLength}`;
 
-  const rangeHeader = c.req.header('range');
-  if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-    const partsRange = rangeHeader.replace(/bytes=/, '').split('-');
-    const start = parseInt(partsRange[0], 10);
-    const end = partsRange[1] ? parseInt(partsRange[1], 10) : totalLength - 1;
-
-    if (start >= totalLength || end >= totalLength || start > end) {
-      return new Response('Requested range not satisfiable', {
-        status: 416,
-        headers: { 'Content-Range': `bytes */${totalLength}` },
-      });
-    }
-
-    const chunk = merged.subarray(start, end + 1);
-    headers['Content-Range'] = `bytes ${start}-${end}/${totalLength}`;
-    headers['Content-Length'] = String(chunk.byteLength);
-
-    return new Response(chunk, { status: 206, headers });
-  }
-
-  headers['Content-Length'] = String(totalLength);
-  return new Response(merged, { status: 200, headers });
+  let nextOffset = rangeStart;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (nextOffset > rangeEnd) {
+        controller.close();
+        return;
+      }
+      try {
+        const part = Math.floor(nextOffset / API_MEDIA_PART_SIZE);
+        if (part >= totalParts) throw new Error(`Media part ${part} is missing.`);
+        const replica = await readReplica(c.env, itemId, variant, part, []);
+        if (!replica.data) throw new Error(`Media part ${part} unavailable on storage.`);
+        const plaintext = new Uint8Array(await decryptChunk(replica.data, itemKey, `${variant}:${part}`));
+        const partStart = part * API_MEDIA_PART_SIZE;
+        const localStart = nextOffset - partStart;
+        const localEnd = Math.min(plaintext.byteLength, rangeEnd - partStart + 1);
+        if (localStart >= localEnd) throw new Error(`Media part ${part} has an unexpected size.`);
+        controller.enqueue(plaintext.subarray(localStart, localEnd));
+        nextOffset = partStart + localEnd;
+        if (nextOffset > rangeEnd) controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+  return new Response(stream, { status: partial ? 206 : 200, headers });
 });
 
 // -----------------------------------------------------------------------------

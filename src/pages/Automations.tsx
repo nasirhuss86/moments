@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertCircle, CheckCircle2, Clock3, Copy, Download, FileAudio, FileVideo,
   Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
-  Save, Settings2, Trash2, Upload, Workflow, X,
+  Save, Settings2, Square, Trash2, Upload, Workflow, X,
 } from 'lucide-react';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button, IconButton } from '../components/ui/Button';
@@ -23,6 +23,7 @@ import {
   queueAutomationJob,
   resumeAutomationJob,
   saveColabSettings,
+  setColabRuntimeState,
   saveYoutubeCookies,
   updateAutomation,
   type AutomationConfig,
@@ -243,7 +244,7 @@ function JobCard({
       {active && (
         <div className="mt-3.5">
           <div className="mb-1.5 flex justify-between gap-3 text-[11.5px] text-muted">
-            <span className="truncate">{job.stage || 'Waiting for service'}{job.detail && job.stage ? ' | ' + job.detail : ''}</span>
+            <span className="min-w-0 flex-1 break-words">{job.stage || 'Waiting for service'}{job.detail && job.stage ? <span className="text-subtle"> · {job.detail}</span> : ''}</span>
             <span className="shrink-0 tabular-nums">{percent}%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-primary-soft">
@@ -447,7 +448,9 @@ function ColabKeeperSettings({
   const [cookiesJson, setCookiesJson] = useState('');
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [error, setError] = useState('');
+  const connected = online && settings.runtimeState === 'running';
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -470,13 +473,28 @@ function ColabKeeperSettings({
     setCopying(true);
     try {
       const setup = await fetchColabSetupToken();
-      const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`, `RUNNER_URL = ${JSON.stringify(window.location.origin + '/moments-runner.mjs')}`].join('\n');
+      const cell = [`API_URL = ${JSON.stringify(setup.apiUrl)}`, `RUNNER_TOKEN = ${JSON.stringify(setup.token)}`].join('\n');
       await navigator.clipboard.writeText(cell);
       toast('Connection details copied');
     } catch (reason) {
       setError((reason as Error).message || 'Could not copy the setup cell.');
     } finally {
       setCopying(false);
+    }
+  };
+
+  const changeRuntimeState = async (runtimeState: 'running' | 'stopped') => {
+    if (runtimeState === 'stopped' && !window.confirm('Stop the shared download runtime? This will interrupt active downloads and uploads; queued jobs can resume after you start it again.')) return;
+    setError('');
+    setRuntimeBusy(true);
+    try {
+      await setColabRuntimeState(runtimeState);
+      await onSaved();
+      toast(runtimeState === 'running' ? 'Download runtime start requested' : 'Download runtime stop requested');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not change the download runtime state.');
+    } finally {
+      setRuntimeBusy(false);
     }
   };
 
@@ -509,15 +527,15 @@ function ColabKeeperSettings({
             <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Keep the private Colab notebook signed in. YouTube download cookies for yt-dlp are saved separately above.</p>
           </div>
         </div>
-        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', online ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
-          <span className={cn('size-1.5 rounded-full', online ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          {online ? 'Connected' : settings.configured ? 'Waiting for connection' : 'Setup needed'}
+        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', connected ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
+          <span className={cn('size-1.5 rounded-full', connected ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
+          {settings.runtimeState === 'stopped' ? 'Stopped' : connected ? 'Connected' : settings.configured ? 'Waiting for connection' : 'Setup needed'}
         </span>
       </div>
 
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
         <p><span className="font-semibold text-fg">1.</span> Download the template, use Colab’s Upload tab to open it, then save a private copy to Google Drive.</p>
-        <p><span className="font-semibold text-fg">2.</span> Copy the three connection values below into the setup cell in your saved copy, then save it.</p>
+        <p><span className="font-semibold text-fg">2.</span> Copy the two connection values below into the setup cell in your saved copy. The runner code is embedded in the template.</p>
         <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide Google sign-in cookies for the Colab browser.</p>
       </div>
 
@@ -541,13 +559,22 @@ function ColabKeeperSettings({
           {settings.configured && <button type="button" className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-muted transition hover:bg-danger/10 hover:text-danger" onClick={() => void removeSettings()} disabled={saving}><Trash2 size={13} /> Disconnect</button>}
         </div>
       </form>
+      {settings.configured && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[15px] bg-fg/[0.035] p-3.5">
+        <div className="min-w-0 text-[12px] leading-relaxed text-muted">
+          <p className="font-semibold text-fg">Shared download runtime</p>
+          <p>Videos, direct links, and torrents use this session. Stopping it interrupts active transfers; jobs are requeued after the session returns.</p>
+        </div>
+        <Button type="button" size="sm" icon={settings.runtimeState === 'stopped' ? Play : Square} variant={settings.runtimeState === 'stopped' ? 'primary' : undefined} onClick={() => void changeRuntimeState(settings.runtimeState === 'stopped' ? 'running' : 'stopped')} disabled={runtimeBusy}>
+          {runtimeBusy ? 'Updating…' : settings.runtimeState === 'stopped' ? 'Start runtime' : 'Stop runtime'}
+        </Button>
+      </div>}
     </section>
   );
 }
 
 export default function Automations() {
   const toast = useUi((state) => state.toast);
-  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, colabConfigured: false, isAdmin: false, colabSettings: null, youtubeCookies: null, automations: [], jobs: [] });
+  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, colabConfigured: false, colabRuntimeState: 'running', isAdmin: false, colabSettings: null, youtubeCookies: null, automations: [], jobs: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
@@ -570,7 +597,7 @@ export default function Automations() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(true), 5000);
+    const timer = window.setInterval(() => void refresh(true), 2000);
     return () => window.clearInterval(timer);
   }, [refresh]);
 
@@ -631,6 +658,7 @@ export default function Automations() {
   const selected = builder && builder !== 'new' ? data.automations.find((a) => a.id === builder) : undefined;
   const activeJobs = data.jobs.filter((job) => job.status === 'queued' || job.status === 'running');
   const completedCount = data.jobs.filter((job) => job.status === 'done').length;
+  const downloadsReady = data.colabRunnerOnline && data.colabRuntimeState !== 'stopped';
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -642,18 +670,14 @@ export default function Automations() {
       />
 
       <div className="mt-5 flex flex-wrap items-center gap-2.5">
-        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.runnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
-          <span className={cn('size-1.5 rounded-full', data.runnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          Automations {data.runnerOnline ? 'ready' : 'paused'}
-        </span>
-        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', data.colabRunnerOnline ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
-          <span className={cn('size-1.5 rounded-full', data.colabRunnerOnline ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          YouTube downloads {data.colabRunnerOnline ? 'ready' : data.colabConfigured ? 'waiting' : 'not connected'}
+        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold', downloadsReady ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
+          <span className={cn('size-1.5 rounded-full', downloadsReady ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
+          {downloadsReady ? 'Downloads ready' : data.colabConfigured ? 'Downloads waiting' : 'Downloads not connected'}
         </span>
         <span className="text-[12px] text-muted">{activeJobs.length} active <span className="px-1 text-subtle">|</span> {completedCount} completed</span>
       </div>
 
-      {!data.runnerOnline && (
+      {!downloadsReady && (
         <div className="mt-4 flex gap-3 rounded-[17px] border border-[#e5a622]/20 bg-[#e5a622]/[0.07] p-3.5 text-[12.5px] leading-relaxed text-muted">
           <AlertCircle size={17} className="mt-0.5 shrink-0 text-[#b8800c]" />
           <div>
@@ -666,7 +690,7 @@ export default function Automations() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary"><Workflow size={18} /></span>
         <div className="text-[12.5px] leading-relaxed text-muted">
           <p className="font-semibold text-fg">Supported pipeline steps</p>
-          YouTube downloads need an active account connection. Pipelines also support torrent and direct media, MP3 extraction, metadata, subtitles, and encrypted upload to your library. Custom shell scripts are not run by Moments.
+          Downloads need an active account connection. Pipelines support video sites, torrents, and direct media, plus MP3 extraction, metadata, subtitles, and encrypted library uploads.
         </div>
       </div>
 

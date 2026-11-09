@@ -111,7 +111,7 @@ function runProcess(command, args, { cwd, onLine, signal } = {}) {
     signal?.addEventListener('abort', onAbort, { once: true });
     const consume = (chunk) => {
       pending += chunk.toString();
-      const lines = pending.split(/\r?\n/);
+      const lines = pending.split(/[\r\n]+/);
       pending = lines.pop() || '';
       for (const line of lines) {
         output = (output + line + '\n').slice(-12000);
@@ -134,49 +134,58 @@ function runProcess(command, args, { cwd, onLine, signal } = {}) {
   });
 }
 
-const YOUTUBE_LOCK_ACQUIRED_MARKER = '__MOMENTS_YOUTUBE_LOCK_ACQUIRED__';
 async function runYoutubeDlp(args, options) {
-  const onLockAcquired = () => options.onLockAcquired?.();
-  if (process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1' || process.env.AUTOMATION_FLOCK_AVAILABLE === '0') {
-    await onLockAcquired?.();
-    return runProcess('yt-dlp', args, options);
-  }
-  await options.onLockWaiting?.();
-  const lockPath = join(dirname(dataDir), 'youtube-download.lock');
-  const lockArgs = [
-    '--exclusive', '--wait', '21600', lockPath,
-    'sh', '-c', 'echo ' + YOUTUBE_LOCK_ACQUIRED_MARKER + '; sleep 12; exec "$@"', 'moments-youtube', 'yt-dlp', ...args,
-  ];
-  const lockOptions = {
-    ...options,
-    onLine(line) {
-      if (line === YOUTUBE_LOCK_ACQUIRED_MARKER) {
-        void Promise.resolve(onLockAcquired?.()).catch(() => {});
-        return;
-      }
-      options.onLine?.(line);
-    },
-  };
-  try {
-    return await runProcess('flock', lockArgs, lockOptions);
-  } catch (error) {
-    if (!(error instanceof Error) || !error.message.includes('spawn flock ENOENT')) throw error;
-    console.warn('[youtube] flock is unavailable; running this request without shared pacing.');
-    await onLockAcquired?.();
-    return runProcess('yt-dlp', args, options);
-  }
+  return runProcess('yt-dlp', args, options);
+}
+
+function formatSize(bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value.toFixed(unit === 0 || value >= 100 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatRate(bytesPerSecond) {
+  return `${formatSize(bytesPerSecond)}/s`;
+}
+
+function formatEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}` : `${minutes}:${String(secs).padStart(2, '0')}`;
 }
 
 function throttledProgress(report, makeValues) {
-  let lastPercent = -1;
+  let lastSignature = '';
   let lastSentAt = 0;
+  let pendingValues = null;
+  let timer = null;
+  const send = (values) => {
+    const signature = JSON.stringify(values);
+    if (signature === lastSignature) return;
+    const wait = 1500 - (Date.now() - lastSentAt);
+    if (wait > 0) {
+      pendingValues = values;
+      if (!timer) timer = setTimeout(() => {
+        timer = null;
+        const next = pendingValues;
+        pendingValues = null;
+        if (next) send(next);
+      }, wait);
+      return;
+    }
+    lastSignature = signature;
+    lastSentAt = Date.now();
+    void report(values).catch(() => {});
+  };
   return (value) => {
-    const percent = Math.max(0, Math.min(100, Math.floor(Number(value) || 0)));
-    const time = Date.now();
-    if (percent === lastPercent || time - lastSentAt < 1000) return;
-    lastPercent = percent;
-    lastSentAt = time;
-    void report(makeValues(percent)).catch(() => {});
+    const input = typeof value === 'object' && value !== null ? value : { percent: value };
+    const percent = Math.max(0, Math.min(100, Number(input.percent) || 0));
+    send(makeValues({ ...input, percent }));
   };
 }
 
@@ -217,9 +226,10 @@ async function downloadDirect(job, dir, report, signal) {
   const target = join(dir, name);
   const total = Number(response.headers.get('content-length')) || 0;
   let received = 0;
-  const reportDownloadProgress = throttledProgress(report, (percent) => ({
+  const startedAt = Date.now();
+  const reportDownloadProgress = throttledProgress(report, ({ percent, detail }) => ({
     progress: Math.min(45, Math.floor(percent * 0.45)),
-    detail: 'Downloaded ' + percent + '%',
+    detail,
   }));
   const writer = createWriteStream(target, { flags: 'w', mode: 0o600 });
   const reader = response.body.getReader();
@@ -230,7 +240,12 @@ async function downloadDirect(job, dir, report, signal) {
       received += value.byteLength;
       if (received > 50 * 1024 * 1024 * 1024) throw new Error('Download exceeds the 50 GB per-job limit.');
       if (!writer.write(Buffer.from(value))) await new Promise((resolveWrite) => writer.once('drain', resolveWrite));
-      if (total) reportDownloadProgress(received / total * 100);
+      const elapsed = Math.max(0.001, (Date.now() - startedAt) / 1000);
+      const rate = received / elapsed;
+      const percent = total ? received / total * 100 : 0;
+      const remaining = total ? formatEta((total - received) / Math.max(rate, 1)) : '';
+      const detail = [total ? `Downloading ${Math.floor(percent)}%` : `Downloaded ${formatSize(received)}`, formatRate(rate), remaining ? `ETA ${remaining}` : ''].filter(Boolean).join(' · ');
+      reportDownloadProgress({ percent, detail });
     }
     writer.end();
     await new Promise((resolveEnd, rejectEnd) => { writer.once('finish', resolveEnd); writer.once('error', rejectEnd); });
@@ -249,17 +264,21 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     const args = ['--console-log-level=notice', '--summary-interval=1', '--file-allocation=none', '--max-connection-per-server=4', '--max-concurrent-downloads=1'];
     if (cookiePath) args.push('--load-cookies', cookiePath);
     args.push('--dir', dir, '--', job.sourceUrl);
-    const reportTorrentProgress = throttledProgress(report, (percent) => ({
+    const reportTorrentProgress = throttledProgress(report, ({ percent, detail }) => ({
       progress: Math.min(45, Math.floor(percent * 0.45)),
-      detail: 'Downloading torrent ' + percent + '%',
+      detail,
     }));
     await runProcess('aria2c', args, { cwd: dir, signal, onLine: (line) => {
       const percent = /\((\d+(?:\.\d+)?)%\)/.exec(line);
-      if (percent) reportTorrentProgress(Number(percent[1]));
+      if (percent) {
+        const rate = /\bDL:([\d.]+\s*(?:[kKMGT]?i?B))\b/.exec(line)?.[1];
+        const eta = /\bETA:([\d:]+)/.exec(line)?.[1];
+        reportTorrentProgress({ percent: Number(percent[1]), detail: [`Downloading torrent ${Math.floor(Number(percent[1]))}%`, rate ? `${rate}/s` : '', eta && eta !== '0s' ? `ETA ${eta}` : ''].filter(Boolean).join(' · ') });
+      }
     } });
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
-    const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
+    const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'deno', '--concurrent-fragments', '8', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
     if (isYouTubeUrl(job.sourceUrl)) args.push(
       '--force-ipv4', '--sleep-requests', '1.5', '--sleep-interval', '12', '--max-sleep-interval', '20',
       '--retries', '10', '--fragment-retries', '10', '--extractor-retries', '2',
@@ -270,20 +289,24 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       args.push('--format', 'bestvideo+bestaudio/best', '--format-sort', 'res,fps', '--format-sort-force');
       if (job.config.outputMode === 'video_best') args.push('--merge-output-format', 'mkv');
       if (job.config.outputMode === 'video_best' && isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
-        args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 16 -s 16 -c');
+        args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 8 -s 8 -c');
       }
     }
 
     if (job.config.embedMetadata) args.push('--embed-metadata');
     if (job.config.includeSubtitles) args.push('--write-subs', '--write-auto-subs', '--sub-langs', 'all', '--sub-format', 'srt');
     if (cookiePath) args.push('--cookies', cookiePath);
-    const reportDownloadProgress = throttledProgress(report, (percent) => ({
+    const reportDownloadProgress = throttledProgress(report, ({ percent, detail }) => ({
       progress: Math.min(45, Math.floor(percent * 0.45)),
-      detail: 'Downloading ' + percent + '%',
+      detail,
     }));
     const onDownloadLine = (line) => {
       const percent = /(?:download:)?\s*(\d{1,3}(?:\.\d+)?)%/.exec(line);
-      if (percent) reportDownloadProgress(Number(percent[1]));
+      if (percent) {
+        const rate = /\bat\s+([\d.]+\s*(?:[kKMGT]?i?B|B)\/s)/i.exec(line)?.[1];
+        const eta = /\bETA\s+([\d:]+)/i.exec(line)?.[1];
+        reportDownloadProgress({ percent: Number(percent[1]), detail: [`Downloading ${Math.floor(Number(percent[1]))}%`, rate || '', eta ? `ETA ${eta}` : ''].filter(Boolean).join(' · ') });
+      }
     };
     const youtube = isYouTubeUrl(job.sourceUrl);
     const downloadUrl = new URL(job.sourceUrl);
@@ -293,8 +316,6 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
         cwd: dir,
         signal,
         onLine: onDownloadLine,
-        onLockWaiting: () => report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Waiting for the YouTube download slot' }),
-        onLockAcquired: () => report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Connecting to YouTube' }),
       })
       : runProcess('yt-dlp', attemptArgs, { cwd: dir, signal, onLine: onDownloadLine });
     const runAttempt = async (playerArgs) => {
@@ -346,7 +367,29 @@ async function makeMp3(files, dir, report, signal) {
       continue;
     }
     const target = join(dir, basename(source, extname(source)) + '.mp3');
-    await runProcess('ffmpeg', ['-nostdin', '-y', '-i', source, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', target], { cwd: dir, signal });
+    const durationOutput = await runProcess('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', source], { cwd: dir, signal }).catch(() => '');
+    const duration = Number.parseFloat(durationOutput.trim());
+    let currentOutTime = 0;
+    let currentSpeed = '';
+    const reportConversionProgress = throttledProgress(report, ({ percent, detail }) => ({
+      stage: 'Convert audio',
+      stageNum: 2,
+      progress: 55 + Math.floor(((i + percent / 100) / files.length) * 15),
+      detail,
+    }));
+    await runProcess('ffmpeg', ['-nostdin', '-y', '-i', source, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', '-progress', 'pipe:1', '-nostats', target], {
+      cwd: dir,
+      signal,
+      onLine(line) {
+        const [key, value] = line.split('=', 2);
+        if (key === 'out_time_us' || key === 'out_time_ms') currentOutTime = Number(value) / 1_000_000;
+        if (key === 'speed') currentSpeed = value.replace(/x$/, '') + '×';
+        if (key === 'progress' && Number.isFinite(duration) && duration > 0) {
+          const percent = Math.min(100, currentOutTime / duration * 100);
+          reportConversionProgress({ percent, detail: `Converting ${basename(source)} ${Math.floor(percent)}%${currentSpeed ? ` · ${currentSpeed}` : ''}` });
+        }
+      },
+    });
     converted.push(target);
     await report({ stage: 'Convert audio', stageNum: 2, progress: 55 + Math.floor((i + 1) / files.length * 15), detail: 'Converted ' + (i + 1) + '/' + files.length });
   }
@@ -439,7 +482,15 @@ async function uploadFile(job, file, state, report, index, totalFiles) {
     }
     const fs = await import('node:fs/promises');
     const handle = await fs.open(file.path, 'r');
+    const uploadStartedAt = Date.now();
     try {
+      let uploadedBytes = 0;
+      let transferredBytes = 0;
+      for (const completedPart of completed) {
+        if (Number.isInteger(completedPart) && completedPart >= 0 && completedPart < partCount) {
+          uploadedBytes += Math.min(partSize, Math.max(0, fileStat.size - completedPart * partSize));
+        }
+      }
       for (let part = 0; part < partCount; part++) {
         if (completed.has(part)) continue;
         const start = part * partSize;
@@ -454,8 +505,14 @@ async function uploadFile(job, file, state, report, index, totalFiles) {
           body: ciphertext,
           headers: { 'content-type': 'application/octet-stream', 'x-content-sha256': digest },
         });
-        const pct = Math.floor(((index + (part + 1) / partCount) / totalFiles) * 100);
-        await report({ stage: 'Upload to Moments', stageNum: job.totalStages, progress: 75 + Math.floor(pct * 0.25), uploadPct: Math.floor((part + 1) / partCount * 100), detail: `Uploading ${file.name} (${part + 1}/${partCount})` });
+        uploadedBytes += length;
+        transferredBytes += length;
+        const percent = Math.floor(uploadedBytes / Math.max(1, fileStat.size) * 100);
+        const elapsed = Math.max(0.001, (Date.now() - uploadStartedAt) / 1000);
+        const rate = transferredBytes / elapsed;
+        const eta = formatEta((fileStat.size - uploadedBytes) / Math.max(rate, 1));
+        const pct = ((index + percent / 100) / totalFiles) * 100;
+        await report({ stage: 'Upload to Moments', stageNum: job.totalStages, progress: 75 + Math.floor(pct * 0.25), uploadPct: percent, detail: `Uploading ${file.name} · ${percent}% · ${formatRate(rate)}${eta ? ` · ETA ${eta}` : ''}` });
       }
     } finally {
       await handle.close();
@@ -622,27 +679,29 @@ function startColabWorkerPool() {
   process.once('SIGINT', stopWorkers);
   process.once('SIGTERM', stopWorkers);
 
-  console.log('[colab-pool] starting ' + workerCount + ' isolated YouTube job workers');
+  console.log('[colab-pool] starting ' + workerCount + ' concurrent YouTube job workers');
   for (let index = 0; index < workerCount; index++) startWorker(index);
 }
 async function main() {
   if (workerKind === 'colab' && process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1') {
     let aria2Available = false;
-    let flockAvailable = false;
+    try { await runProcess('deno', ['--version'], { cwd: process.cwd() }); } catch {
+      console.log('[colab-pool] installing Deno for YouTube JavaScript challenge support');
+      await runProcess('bash', ['-lc', 'curl -fsSL https://deno.land/install.sh | sh'], { cwd: process.cwd() });
+      process.env.PATH = join(process.env.HOME || '/root', '.deno', 'bin') + ':' + (process.env.PATH || '');
+      await runProcess('deno', ['--version'], { cwd: process.cwd() });
+    }
     try { await runProcess('aria2c', ['--version'], { cwd: process.cwd() }); aria2Available = true; } catch {}
-    try { await runProcess('flock', ['--version'], { cwd: process.cwd() }); flockAvailable = true; } catch {}
-    if (!aria2Available || !flockAvailable) {
-      const packages = [!aria2Available ? 'aria2' : null, !flockAvailable ? 'util-linux' : null].filter(Boolean);
+    if (!aria2Available) {
+      const packages = ['aria2'];
       try {
         await runProcess('apt-get', ['install', '-y', '-qq', '--no-install-recommends', ...packages], { cwd: process.cwd() });
         if (!aria2Available) { await runProcess('aria2c', ['--version'], { cwd: process.cwd() }); aria2Available = true; }
-        if (!flockAvailable) { await runProcess('flock', ['--version'], { cwd: process.cwd() }); flockAvailable = true; }
       } catch {
-        console.warn('[colab-pool] optional aria2/util-linux install failed; continuing with available download tools.');
+        console.warn('[colab-pool] optional aria2 install failed; continuing with available download tools.');
       }
     }
     process.env.AUTOMATION_ARIA2_AVAILABLE = aria2Available ? '1' : '0';
-    process.env.AUTOMATION_FLOCK_AVAILABLE = flockAvailable ? '1' : '0';
     try {
       await runProcess('python3', ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-U', '--pre', 'yt-dlp[default]'], { cwd: process.cwd() });
       const version = await runProcess('yt-dlp', ['--version'], { cwd: process.cwd() });
