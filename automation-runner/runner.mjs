@@ -134,18 +134,35 @@ function runProcess(command, args, { cwd, onLine, signal } = {}) {
   });
 }
 
+const YOUTUBE_LOCK_ACQUIRED_MARKER = '__MOMENTS_YOUTUBE_LOCK_ACQUIRED__';
 async function runYoutubeDlp(args, options) {
-  if (process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1' || process.env.AUTOMATION_FLOCK_AVAILABLE === '0') return runProcess('yt-dlp', args, options);
+  const onLockAcquired = () => options.onLockAcquired?.();
+  if (process.env.AUTOMATION_COLAB_WORKER_CHILD !== '1' || process.env.AUTOMATION_FLOCK_AVAILABLE === '0') {
+    await onLockAcquired?.();
+    return runProcess('yt-dlp', args, options);
+  }
+  await options.onLockWaiting?.();
   const lockPath = join(dirname(dataDir), 'youtube-download.lock');
   const lockArgs = [
     '--exclusive', '--wait', '21600', lockPath,
-    'sh', '-c', 'sleep 12; exec "$@"', 'moments-youtube', 'yt-dlp', ...args,
+    'sh', '-c', 'echo ' + YOUTUBE_LOCK_ACQUIRED_MARKER + '; sleep 12; exec "$@"', 'moments-youtube', 'yt-dlp', ...args,
   ];
+  const lockOptions = {
+    ...options,
+    onLine(line) {
+      if (line === YOUTUBE_LOCK_ACQUIRED_MARKER) {
+        void Promise.resolve(onLockAcquired?.()).catch(() => {});
+        return;
+      }
+      options.onLine?.(line);
+    },
+  };
   try {
-    return await runProcess('flock', lockArgs, options);
+    return await runProcess('flock', lockArgs, lockOptions);
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes('spawn flock ENOENT')) throw error;
     console.warn('[youtube] flock is unavailable; running this request without shared pacing.');
+    await onLockAcquired?.();
     return runProcess('yt-dlp', args, options);
   }
 }
@@ -245,8 +262,8 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'node', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
     if (isYouTubeUrl(job.sourceUrl)) args.push(
       '--force-ipv4', '--sleep-requests', '1.5', '--sleep-interval', '12', '--max-sleep-interval', '20',
-      '--retries', '10', '--fragment-retries', '10', '--extractor-retries', '5',
-      '--retry-sleep', 'extractor:exp=10:120:2', '--retry-sleep', 'http:exp=5:60:2',
+      '--retries', '10', '--fragment-retries', '10', '--extractor-retries', '2',
+      '--retry-sleep', 'extractor:exp=3:15:2', '--retry-sleep', 'http:exp=5:60:2',
     );
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else {
@@ -272,7 +289,13 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     const downloadUrl = new URL(job.sourceUrl);
     if (downloadUrl.hostname.toLowerCase() === 'music.youtube.com') downloadUrl.hostname = 'www.youtube.com';
     const executeYtDlp = (attemptArgs) => youtube
-      ? runYoutubeDlp(attemptArgs, { cwd: dir, signal, onLine: onDownloadLine })
+      ? runYoutubeDlp(attemptArgs, {
+        cwd: dir,
+        signal,
+        onLine: onDownloadLine,
+        onLockWaiting: () => report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Waiting for the YouTube download slot' }),
+        onLockAcquired: () => report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Connecting to YouTube' }),
+      })
       : runProcess('yt-dlp', attemptArgs, { cwd: dir, signal, onLine: onDownloadLine });
     const runAttempt = async (playerArgs) => {
       const attemptArgs = [...args, ...playerArgs, '--', downloadUrl.toString()];
@@ -298,11 +321,14 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       }
     };
     if (youtube) {
+      await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Checking YouTube access and available formats' });
       await runYoutubePlayerFallback(runAttempt, async (_error, nextAttempt) => {
         for (const entry of await readdir(dir, { withFileTypes: true })) {
           if (entry.isFile() && /\.(part|ytdl)$/i.test(entry.name)) await rm(join(dir, entry.name), { force: true });
         }
-        console.warn('[' + job.id + '] YouTube download failed; retrying with player profile ' + (nextAttempt + 1) + '/3.');
+        const profile = nextAttempt + 1;
+        console.warn('[' + job.id + '] YouTube download failed; retrying with player profile ' + profile + '/3.');
+        await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Retrying YouTube with player profile ' + profile + '/3' });
       });
     } else {
       await runAttempt([]);
@@ -459,13 +485,16 @@ async function runJob(job) {
   let state = job.resumeState && Array.isArray(job.resumeState.files) ? job.resumeState : { downloaded: false, files: [] };
   const totalStages = job.totalStages;
   let reportQueue = Promise.resolve();
+  let lastReport = {};
   const report = async (values) => {
     if (controller.signal.aborted) throw new Error('Job cancelled');
+    const snapshot = { ...lastReport, ...values };
+    lastReport = snapshot;
     const request = reportQueue.catch(() => {}).then(() => {
       if (controller.signal.aborted) throw new Error('Job cancelled');
       return workerRequest('/automations/runner/jobs/' + job.id, {
         method: 'PATCH',
-        body: JSON.stringify({ ...values, totalStages }),
+        body: JSON.stringify({ ...snapshot, totalStages }),
       });
     });
     reportQueue = request;
@@ -480,7 +509,7 @@ async function runJob(job) {
     }
   };
   const heartbeat = setInterval(() => {
-    void report({ stage: 'Working', detail: 'Runner is processing this job' }).catch((error) => {
+    void report({}).catch((error) => {
       if (error.message !== 'Job cancelled') console.warn('[' + job.id + '] heartbeat: ' + error.message);
     });
   }, 20_000);
