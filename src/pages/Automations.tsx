@@ -360,6 +360,15 @@ function AutomationCard({
   );
 }
 
+function ReauthNotice({ title, reason, at }: { title: string; reason: string | null; at: number | null }) {
+  return (
+    <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-[14px] border border-danger/25 bg-danger/[0.06] p-3 text-[12.5px] leading-relaxed text-fg">
+      <AlertCircle size={16} className="mt-0.5 shrink-0 text-danger" />
+      <p><span className="font-semibold">{title}</span>{reason ? ' ' + reason : ''}{at ? ' (detected ' + new Date(at).toLocaleString() + ')' : ''} Paste a fresh export below and save it; jobs that failed for this reason can then be resumed.</p>
+    </div>
+  );
+}
+
 function YoutubeDownloadCookies({
   settings,
   onSaved,
@@ -417,6 +426,7 @@ function YoutubeDownloadCookies({
           {settings.configured && <p className="mt-1 text-[12px] font-medium text-muted">{settings.cookieCount} cookies saved{settings.updatedAt ? ' - updated ' + new Date(settings.updatedAt).toLocaleString() : ''}</p>}
         </div>
       </div>
+      {settings.reauthRequired && <ReauthNotice title="YouTube cookies need updating." reason={settings.reauthReason} at={settings.reauthAt} />}
       <form onSubmit={(event) => void save(event)} className="mt-4 grid gap-3">
         <label className="block text-[12.5px] font-semibold text-fg">
           Netscape-format cookie file contents
@@ -529,9 +539,10 @@ function ColabKeeperSettings({
         </div>
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', connected ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
           <span className={cn('size-1.5 rounded-full', connected ? 'bg-emerald-500' : 'bg-[#e2a524]')} />
-          {settings.runtimeState === 'stopped' ? 'Stopped' : connected ? 'Connected' : settings.configured ? 'Waiting for connection' : 'Setup needed'}
+          {settings.runtimeState === 'stopped' ? 'Stopped' : connected ? 'Connected' : settings.reauthRequired ? 'Google sign-in needed' : settings.configured ? 'Waiting for connection' : 'Setup needed'}
         </span>
       </div>
+      {settings.reauthRequired && <ReauthNotice title="Google sign-in cookies for Colab need updating." reason={settings.reauthReason} at={settings.reauthAt} />}
 
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
         <p><span className="font-semibold text-fg">1.</span> Download the template, use Colab’s Upload tab to open it, then save a private copy to Google Drive.</p>

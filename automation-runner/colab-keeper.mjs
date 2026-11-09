@@ -6,6 +6,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const configPollMs = 5_000;
 const browserHeartbeatMs = 60_000;
 const startupGraceMs = 12 * 60_000;
+const maxFailureBackoffMs = 5 * 60_000;
+// After Google asks to sign in, wait for new cookies instead of relaunching the browser every few seconds.
+const signInRecheckMs = 30 * 60_000;
+const signInMessage = 'Google sign-in is required. Paste a fresh Google sign-in cookie export in Automations → Colab browser connection.';
+
+class SignInRequiredError extends Error {}
 
 function parseCookies(raw) {
   const parsed = JSON.parse(raw);
@@ -52,9 +58,9 @@ async function request(apiUrl, runnerToken, path, options = {}) {
   return payload;
 }
 
-async function dismissColabDialogs(page) {
+async function dismissColabDialogs(page, attempts = 12) {
   const labels = ['Run anyway', 'Run Anyway', 'Connect without GPU', 'Connect to Google Drive'];
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     for (const label of labels) {
       const button = page.getByText(label, { exact: true }).first();
       if (await button.count().catch(() => 0)) {
@@ -114,7 +120,12 @@ async function connectRuntime(page) {
 }
 
 export function startColabKeeper({ apiUrl, runnerToken }) {
-  const state = { browser: null, context: null, page: null, signature: '', runtimeState: null, launchedAt: 0, lastBrowserHeartbeat: 0, lastRestartAt: 0, lastError: '' };
+  const state = { browser: null, context: null, page: null, signature: '', runtimeState: null, launchedAt: 0, lastBrowserHeartbeat: 0, lastRestartAt: 0, lastError: '', failures: 0, blockedSignature: '', blockedUntil: 0 };
+
+  const reportGoogleCookies = (config, status, reason) => request(apiUrl, runnerToken, '/automations/runner/cookie-status', {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'google', version: config.updatedAt, status, reason }),
+  }).catch((error) => console.warn('[colab-keeper] could not update Google cookie status: ' + error.message));
 
   const stopBrowser = async () => {
     await state.context?.close().catch(() => {});
@@ -176,7 +187,7 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     state.page = await state.context.newPage();
     await state.page.goto(config.notebookUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await sleep(8_000);
-    if (isGoogleSignIn(state.page.url())) throw new Error('Google sign-in is required. Refresh the Colab cookie export in Automations.');
+    if (isGoogleSignIn(state.page.url())) throw new SignInRequiredError(signInMessage);
     await state.page.bringToFront().catch(() => {});
     await applyRuntimeState(state.page, config.runtimeState === 'stopped' ? 'stopped' : 'running', config.runtimeState !== 'stopped');
     state.signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
@@ -184,14 +195,19 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
     state.lastBrowserHeartbeat = Date.now();
     state.lastRestartAt = Date.now();
     state.lastError = '';
+    state.failures = 0;
+    state.blockedSignature = '';
+    void reportGoogleCookies(config, 'ok');
     console.log('[colab-keeper] opened the configured notebook; desired runtime state is ' + state.runtimeState);
   };
 
   const run = async () => {
     let lastMissingConfigLog = 0;
     while (true) {
+      let config = null;
+      let signature = '';
       try {
-        const config = await request(apiUrl, runnerToken, '/automations/runner/colab-config');
+        config = await request(apiUrl, runnerToken, '/automations/runner/colab-config');
         if (!config.configured) {
           if (state.page && !state.page.isClosed() && state.runtimeState !== 'stopped') {
             await disconnectRuntime(state.page).catch(() => false);
@@ -205,7 +221,11 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
           continue;
         }
 
-        const signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
+        signature = createHash('sha256').update(config.cookiesJson).update(config.notebookUrl).update(String(config.updatedAt || '')).digest('hex');
+        if (state.blockedSignature === signature && Date.now() < state.blockedUntil) {
+          await sleep(configPollMs);
+          continue;
+        }
         if (!state.page || state.page.isClosed() || !state.browser?.isConnected() || state.signature !== signature) {
           await openNotebook(config);
         } else {
@@ -214,6 +234,8 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
         }
 
         if (state.runtimeState !== 'stopped' && Date.now() - state.lastBrowserHeartbeat >= browserHeartbeatMs && state.page && !state.page.isClosed()) {
+          // Like the GlassChat keeper, clear late Colab prompts before nudging Connect.
+          await dismissColabDialogs(state.page, 2);
           const result = await connectRuntime(state.page).catch((error) => 'error:' + error.message);
           state.lastBrowserHeartbeat = Date.now();
           if (String(result).startsWith('error')) console.warn('[colab-keeper] runtime heartbeat: ' + result);
@@ -225,14 +247,22 @@ export function startColabKeeper({ apiUrl, runnerToken }) {
           console.warn('[colab-keeper] Colab worker has not checked in; restarting the notebook runtime');
           await openNotebook(config);
         }
-        if (state.page && isGoogleSignIn(state.page.url())) throw new Error('Google sign-in is required. Refresh the Colab cookie export in Automations.');
+        if (state.page && isGoogleSignIn(state.page.url())) throw new SignInRequiredError(signInMessage);
         await sleep(configPollMs);
       } catch (error) {
         const message = String(error?.message || error);
         if (message !== state.lastError) console.error('[colab-keeper] ' + message);
         state.lastError = message;
         await stopBrowser();
-        await sleep(configPollMs);
+        if (error instanceof SignInRequiredError && config?.configured) {
+          state.blockedSignature = signature;
+          state.blockedUntil = Date.now() + signInRecheckMs;
+          await reportGoogleCookies(config, 'reauth_required', 'Colab redirected the headless browser to Google sign-in. The saved Google sign-in cookies have expired or were signed out.');
+          console.warn('[colab-keeper] paused until the Google sign-in cookies are replaced (rechecking every 30 minutes)');
+          continue;
+        }
+        state.failures += 1;
+        await sleep(Math.min(maxFailureBackoffMs, configPollMs * 2 ** Math.min(state.failures - 1, 6)));
       }
     }
   };

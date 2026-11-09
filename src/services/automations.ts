@@ -45,6 +45,13 @@ export interface AutomationJobItem {
   heartbeatAt: number | null;
 }
 
+/** Set when the runner or Colab keeper finds that saved cookies stopped working; cleared by saving new cookies. */
+export interface CookieReauthStatus {
+  reauthRequired: boolean;
+  reauthReason: string | null;
+  reauthAt: number | null;
+}
+
 export interface AutomationData {
   runnerOnline: boolean;
   colabRunnerOnline: boolean;
@@ -57,12 +64,12 @@ export interface AutomationData {
     runtimeState: 'running' | 'stopped';
     cookieCount: number;
     updatedAt: number | null;
-  } | null;
+  } & CookieReauthStatus | null;
   youtubeCookies: {
     configured: boolean;
     cookieCount: number;
     updatedAt: number | null;
-  } | null;
+  } & CookieReauthStatus | null;
   automations: AutomationItem[];
   jobs: AutomationJobItem[];
 }

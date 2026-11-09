@@ -109,6 +109,28 @@ async function openSecret(env: App['Bindings'], value: string) {
   return dec.decode(plaintext);
 }
 
+/** Set by the runner (YouTube) or Colab keeper (Google) when saved cookies stop working; cleared by saving new ones. */
+interface CookieReauth {
+  reason: string;
+  at: number;
+}
+
+/** The shared YouTube cookies are sealed as { cookiesText, reauth }; older rows hold the raw cookies.txt text. */
+async function openYoutubeCookies(env: App['Bindings'], cookiesEnc: string) {
+  const plain = await openSecret(env, cookiesEnc);
+  if (!plain.startsWith('{')) return { cookiesText: plain, reauth: null as CookieReauth | null };
+  const parsed = JSON.parse(plain) as { cookiesText?: string; reauth?: CookieReauth | null };
+  return { cookiesText: String(parsed.cookiesText || ''), reauth: parsed.reauth || null };
+}
+
+function sealYoutubeCookies(env: App['Bindings'], cookiesText: string, reauth: CookieReauth | null) {
+  return seal(env, JSON.stringify({ cookiesText, reauth }));
+}
+
+function reauthView(reauth: CookieReauth | null | undefined) {
+  return { reauthRequired: Boolean(reauth), reauthReason: reauth?.reason || null, reauthAt: reauth?.at || null };
+}
+
 function configFrom(input: { sourceType?: unknown; outputMode?: unknown; embedMetadata?: unknown; includeSubtitles?: unknown }) {
   const sourceType = input.sourceType;
   const outputMode = input.outputMode;
@@ -242,13 +264,14 @@ automations.get('/automations', requireAuth, async (c) => {
     c.env.DB.prepare(`SELECT id, last_seen_at FROM automation_runner_status WHERE id IN ('azure', 'colab')`).all<{ id: string; last_seen_at: number }>(),
     c.env.DB.prepare(`SELECT is_admin FROM users WHERE id = ?`).bind(ownerId).first<{ is_admin: number }>(),
     c.env.DB.prepare(`SELECT config_enc, cookie_count, updated_at FROM automation_colab_settings WHERE id = 'default'`).first<ColabSettingsRow>(),
-    c.env.DB.prepare('SELECT cookie_count, updated_at FROM automation_youtube_cookies WHERE id = ?').bind('default').first<Omit<YoutubeCookiesRow, 'cookies_enc'>>(),
+    c.env.DB.prepare('SELECT cookies_enc, cookie_count, updated_at FROM automation_youtube_cookies WHERE id = ?').bind('default').first<YoutubeCookiesRow>(),
   ]);
   const jobs = await Promise.all(jobRows.results.map(async (row) => publicJob(row, await openSecret(c.env, row.source_enc))));
   const runnerSeen = new Map(runnerRows.results.map((runner) => [runner.id, runner.last_seen_at]));
   const isAdmin = Boolean(userRow?.is_admin);
-  const savedColabConfig = colabRow ? JSON.parse(await openSecret(c.env, colabRow.config_enc)) as { notebookUrl: string; runtimeState?: string } : null;
+  const savedColabConfig = colabRow ? JSON.parse(await openSecret(c.env, colabRow.config_enc)) as { notebookUrl: string; runtimeState?: string; reauth?: CookieReauth | null } : null;
   const colabConfig = isAdmin ? savedColabConfig : null;
+  const youtubeReauth = isAdmin && youtubeCookiesRow ? (await openYoutubeCookies(c.env, youtubeCookiesRow.cookies_enc)).reauth : null;
   return c.json({
     runnerOnline: (runnerSeen.get('azure') || 0) > now() - 90_000,
     colabRunnerOnline: (runnerSeen.get('colab') || 0) > now() - 90_000,
@@ -261,11 +284,13 @@ automations.get('/automations', requireAuth, async (c) => {
       runtimeState: colabConfig?.runtimeState === 'stopped' ? 'stopped' : 'running',
       cookieCount: colabRow?.cookie_count || 0,
       updatedAt: colabRow?.updated_at || null,
+      ...reauthView(colabConfig?.reauth),
     } : null,
     youtubeCookies: isAdmin ? {
       configured: Boolean(youtubeCookiesRow),
       cookieCount: youtubeCookiesRow?.cookie_count || 0,
       updatedAt: youtubeCookiesRow?.updated_at || null,
+      ...reauthView(youtubeReauth),
     } : null,
     automations: automationRows.results.map((row) => ({
       id: row.id,
@@ -339,7 +364,7 @@ automations.post('/automations/youtube-cookies', requireAuth, requireAdmin, asyn
   const cookieCount = validateYoutubeCookies(cookiesText);
   const updatedAt = now();
   await c.env.DB.prepare('INSERT INTO automation_youtube_cookies (id, cookies_enc, cookie_count, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET cookies_enc = excluded.cookies_enc, cookie_count = excluded.cookie_count, updated_at = excluded.updated_at')
-    .bind('default', await seal(c.env, cookiesText), cookieCount, updatedAt).run();
+    .bind('default', await sealYoutubeCookies(c.env, cookiesText, null), cookieCount, updatedAt).run();
   return c.json({ ok: true, configured: true, cookieCount, updatedAt });
 });
 
@@ -476,6 +501,33 @@ automations.get('/automations/runner/colab-config', async (c) => {
   return c.json({ configured: true, notebookUrl: config.notebookUrl, cookiesJson: config.cookiesJson, runtimeState: config.runtimeState === 'stopped' ? 'stopped' : 'running', updatedAt: row.updated_at });
 });
 
+// The runner (YouTube cookies) and Colab keeper (Google cookies) report when saved cookies stop working.
+// `version` is the cookies' updated_at, so a report about cookies that were since replaced is ignored.
+automations.post('/automations/runner/cookie-status', async (c) => {
+  await requireRunner(c);
+  const b = await body<{ kind?: string; version?: number; status?: string; reason?: string }>(c);
+  if (b.kind !== 'youtube' && b.kind !== 'google') fail(400, 'Unknown cookie kind');
+  if (b.status !== 'reauth_required' && b.status !== 'ok') fail(400, 'Unknown cookie status');
+  if (!Number.isFinite(b.version)) fail(400, 'Cookie version is required');
+  const reauth: CookieReauth | null = b.status === 'ok' ? null : { reason: (typeof b.reason === 'string' ? b.reason : 'Saved cookies stopped working.').slice(0, 300), at: now() };
+  if (b.kind === 'youtube') {
+    const row = await c.env.DB.prepare('SELECT cookies_enc, updated_at FROM automation_youtube_cookies WHERE id = ?').bind('default').first<YoutubeCookiesRow>();
+    if (!row || row.updated_at !== b.version) return c.json({ ok: true, ignored: true });
+    const current = await openYoutubeCookies(c.env, row.cookies_enc);
+    if (!current.reauth && !reauth) return c.json({ ok: true });
+    await c.env.DB.prepare('UPDATE automation_youtube_cookies SET cookies_enc = ? WHERE id = ? AND updated_at = ?')
+      .bind(await sealYoutubeCookies(c.env, current.cookiesText, reauth), 'default', row.updated_at).run();
+  } else {
+    const row = await c.env.DB.prepare(`SELECT config_enc, updated_at FROM automation_colab_settings WHERE id = 'default'`).first<{ config_enc: string; updated_at: number }>();
+    if (!row || row.updated_at !== b.version) return c.json({ ok: true, ignored: true });
+    const config = JSON.parse(await openSecret(c.env, row.config_enc)) as { reauth?: CookieReauth | null };
+    if (!config.reauth && !reauth) return c.json({ ok: true });
+    await c.env.DB.prepare(`UPDATE automation_colab_settings SET config_enc = ? WHERE id = 'default' AND updated_at = ?`)
+      .bind(await seal(c.env, JSON.stringify({ ...config, reauth })), row.updated_at).run();
+  }
+  return c.json({ ok: true });
+});
+
 automations.get('/automations/runner/status', async (c) => {
   await requireRunner(c);
   const worker = c.req.query('worker') || 'azure';
@@ -542,13 +594,15 @@ automations.get('/automations/runner/next', async (c) => {
     const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom>;
     let cookiesText: string | null = null;
     let cookieSource: 'shared' | 'automation' | 'none' = 'none';
+    let cookieVersion: number | null = null;
     if (worker === 'colab' && config.sourceType === 'yt-dlp' && isYouTubeSource(sourceUrl)) {
-      const sharedCookies = await c.env.DB.prepare('SELECT cookies_enc FROM automation_youtube_cookies WHERE id = ?')
+      const sharedCookies = await c.env.DB.prepare('SELECT cookies_enc, updated_at FROM automation_youtube_cookies WHERE id = ?')
         .bind('default')
-        .first<Pick<YoutubeCookiesRow, 'cookies_enc'>>();
+        .first<Pick<YoutubeCookiesRow, 'cookies_enc' | 'updated_at'>>();
       if (sharedCookies) {
-        cookiesText = await openSecret(c.env, sharedCookies.cookies_enc);
-        cookieSource = 'shared';
+        cookiesText = (await openYoutubeCookies(c.env, sharedCookies.cookies_enc)).cookiesText || null;
+        cookieSource = cookiesText ? 'shared' : 'none';
+        cookieVersion = sharedCookies.updated_at;
       }
     }
     if (!cookiesText && automation.cookies_enc) {
@@ -572,6 +626,7 @@ automations.get('/automations/runner/next', async (c) => {
         apiKey,
         cookiesText,
         cookieSource,
+        cookieVersion,
         resumeState,
       },
     });

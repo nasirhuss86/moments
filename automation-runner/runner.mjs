@@ -5,11 +5,14 @@ import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/pr
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lookup } from 'node:dns/promises';
-import { runYoutubePlayerFallback } from './youtube-policy.mjs';
+import { classifyYoutubeLine, runYoutubePlayerFallback, shouldTryNextPlayerClient, YOUTUBE_RATE_LIMIT_COOLDOWN_MS } from './youtube-policy.mjs';
 
 const apiUrl = (process.env.AUTOMATION_API_URL || '').replace(/\/$/, '');
 const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
 const dataDir = resolve(process.env.AUTOMATION_DATA_DIR || '/data');
+// The Colab pool's workers share one IP and one set of YouTube cookies, so they share one rate-limit cooldown.
+const sharedDir = resolve(process.env.AUTOMATION_SHARED_DIR || dataDir);
+const youtubeCooldownPath = join(sharedDir, 'youtube-rate-limit-until');
 const pollMs = Math.max(1000, Number(process.env.AUTOMATION_POLL_MS) || 5000);
 const runnerId = `runner_${randomUUID().replaceAll('-', '')}`;
 const workerKind = process.env.AUTOMATION_WORKER_KIND === 'colab' ? 'colab' : 'azure';
@@ -136,6 +139,56 @@ function runProcess(command, args, { cwd, onLine, signal } = {}) {
 
 async function runYoutubeDlp(args, options) {
   return runProcess('yt-dlp', args, options);
+}
+
+async function youtubeCooldownUntil() {
+  return Number(await readFile(youtubeCooldownPath, 'utf8').catch(() => '0')) || 0;
+}
+
+async function startYoutubeCooldown() {
+  const until = Math.max(await youtubeCooldownUntil(), Date.now() + YOUTUBE_RATE_LIMIT_COOLDOWN_MS);
+  await mkdir(sharedDir, { recursive: true, mode: 0o700 });
+  await writeFile(youtubeCooldownPath, String(until), { mode: 0o600 });
+}
+
+/** Holds a YouTube job while the shared cooldown runs, reporting the wait instead of sitting at 0%. */
+async function waitForYoutubeCooldown(report, signal) {
+  while (true) {
+    const remaining = await youtubeCooldownUntil() - Date.now();
+    if (remaining <= 0) return;
+    if (signal?.aborted) throw new Error('Job cancelled');
+    await report({ stage: 'Download', stageNum: 1, progress: 0, detail: `YouTube rate-limited this runtime; waiting ${Math.ceil(remaining / 60_000)} min before retrying` });
+    await sleep(Math.min(remaining, 15_000));
+  }
+}
+
+/** Marks the shared YouTube cookies as needing reauthentication (or healthy again) in Moments. */
+async function reportYoutubeCookieStatus(job, status, reason) {
+  if (job.cookieSource !== 'shared' || !job.cookieVersion) return;
+  await workerRequest('/automations/runner/cookie-status', {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'youtube', version: job.cookieVersion, status, reason }),
+  }).catch((error) => console.warn('[' + job.id + '] could not update YouTube cookie status: ' + error.message));
+}
+
+function youtubeCookieLabel(job) {
+  if (job.cookieSource === 'shared') return 'the saved YouTube download cookies (Automations → YouTube download cookies)';
+  if (job.cookieSource === 'automation') return 'this automation’s cookies.txt';
+  return '';
+}
+
+function youtubeReauthMessage(job, signals, error) {
+  const cookies = youtubeCookieLabel(job);
+  const diagnostic = error instanceof Error ? error.message.slice(0, 400) : '';
+  if (signals.has('cookies_expired') && cookies) {
+    return `YouTube cookies need updating: yt-dlp reported that ${cookies} are no longer valid, so YouTube treated the job as signed out. Export a fresh YouTube cookies.txt, save it, then resume this job. ${diagnostic}`;
+  }
+  if (signals.has('sign_in_required')) {
+    return cookies
+      ? `YouTube cookies need updating: YouTube asked to sign in even with ${cookies}. Export a fresh YouTube cookies.txt, save it, then resume this job. ${diagnostic}`
+      : `YouTube asked to sign in and no YouTube cookies are saved. Add a YouTube cookies.txt export in Automations → YouTube download cookies, then resume this job. ${diagnostic}`;
+  }
+  return null;
 }
 
 function formatSize(bytes) {
@@ -286,7 +339,8 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     );
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else {
-      args.push('--format', 'bestvideo+bestaudio/best', '--format-sort', 'res,fps', '--format-sort-force');
+      // StreamVault's selector: bv* also accepts video formats that already carry audio, then falls back to the best single file.
+      args.push('--format', 'bv*+ba/b', '--format-sort', 'res,fps', '--format-sort-force');
       if (job.config.outputMode === 'video_best') args.push('--merge-output-format', 'mkv');
       if (job.config.outputMode === 'video_best' && isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
         args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 8 -s 8 -c');
@@ -300,7 +354,17 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       progress: Math.min(45, Math.floor(percent * 0.45)),
       detail,
     }));
+    const youtubeSignals = new Set();
+    const reportDetail = (detail) => { void report({ detail }).catch(() => {}); };
     const onDownloadLine = (line) => {
+      const youtubeSignal = classifyYoutubeLine(line);
+      if (youtubeSignal) youtubeSignals.add(youtubeSignal);
+      const pause = /^\[download\] Sleeping ([\d.]+) seconds/.exec(line);
+      if (pause) return reportDetail(`Waiting ${Math.round(Number(pause[1]))}s between requests (rate-limit protection)`);
+      const item = /^\[download\] Downloading item\s+(\d+)\s+of\s+(\d+)/.exec(line);
+      if (item) return reportDetail(`Playlist item ${item[1]} of ${item[2]}`);
+      if (/^\[Merger\] Merging formats/.test(line)) return reportDetail('Merging video and audio');
+      if (/^\[ExtractAudio\] Destination:/.test(line)) return reportDetail('Converting audio to MP3');
       const percent = /(?:download:)?\s*(\d{1,3}(?:\.\d+)?)%/.exec(line);
       if (percent) {
         const rate = /\bat\s+([\d.]+\s*(?:[kKMGT]?i?B|B)\/s)/i.exec(line)?.[1];
@@ -342,15 +406,46 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       }
     };
     if (youtube) {
-      await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Checking YouTube access and available formats' });
-      await runYoutubePlayerFallback(runAttempt, async (_error, nextAttempt) => {
+      const onPlayerRetry = async (_error, nextAttempt) => {
         for (const entry of await readdir(dir, { withFileTypes: true })) {
           if (entry.isFile() && /\.(part|ytdl)$/i.test(entry.name)) await rm(join(dir, entry.name), { force: true });
         }
         const profile = nextAttempt + 1;
         console.warn('[' + job.id + '] YouTube download failed; retrying with player profile ' + profile + '/3.');
         await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Retrying YouTube with player profile ' + profile + '/3' });
-      });
+      };
+      // Like GlassChat: a rate limit pauses every worker for the cooldown, then this job retries once.
+      for (let rateLimitRetries = 0; ; rateLimitRetries++) {
+        await waitForYoutubeCooldown(report, signal);
+        await report({ stage: 'Download', stageNum: 1, progress: 0, detail: 'Checking YouTube access and available formats' });
+        youtubeSignals.delete('rate_limited');
+        try {
+          await runYoutubePlayerFallback(runAttempt, onPlayerRetry, () => shouldTryNextPlayerClient(youtubeSignals));
+          break;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          if (youtubeSignals.has('rate_limited')) {
+            await startYoutubeCooldown();
+            console.warn('[' + job.id + '] YouTube rate-limited this runtime; all workers pause YouTube jobs for the cooldown.');
+            if (rateLimitRetries < 1) continue;
+            throw new Error('YouTube rate-limited this download runtime (YouTube says for up to an hour). The job waited and retried once; resume it later. ' + (error instanceof Error ? error.message.slice(0, 400) : ''));
+          }
+          const reauth = youtubeReauthMessage(job, youtubeSignals, error);
+          if (reauth) {
+            await reportYoutubeCookieStatus(job, 'reauth_required', youtubeSignals.has('cookies_expired')
+              ? 'yt-dlp reported the saved cookies are no longer valid (signed out or rotated).'
+              : 'YouTube asked to sign in even with the saved cookies.');
+            throw new Error(reauth);
+          }
+          throw error;
+        }
+      }
+      // A public video can still download after the login was lost, so flag the cookies without failing the job.
+      if (youtubeSignals.has('cookies_expired')) {
+        await reportYoutubeCookieStatus(job, 'reauth_required', 'yt-dlp reported the saved cookies are no longer valid (signed out or rotated). The last job finished without signing in.');
+      } else {
+        await reportYoutubeCookieStatus(job, 'ok');
+      }
     } else {
       await runAttempt([]);
     }
@@ -654,6 +749,7 @@ function startColabWorkerPool() {
       ...process.env,
       AUTOMATION_COLAB_WORKER_CHILD: '1',
       AUTOMATION_DATA_DIR: join(dataDir, 'colab-worker-' + (index + 1)),
+      AUTOMATION_SHARED_DIR: dataDir,
     };
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: workerEnv, stdio: 'inherit' });
     workers.set(index, child);
@@ -703,7 +799,8 @@ async function main() {
     }
     process.env.AUTOMATION_ARIA2_AVAILABLE = aria2Available ? '1' : '0';
     try {
-      await runProcess('python3', ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-U', '--pre', 'yt-dlp[default]'], { cwd: process.cwd() });
+      // curl-cffi gives yt-dlp browser impersonation (StreamVault installs it for Cloudflare-protected sites).
+      await runProcess('python3', ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-U', '--pre', 'yt-dlp[default,curl-cffi]'], { cwd: process.cwd() });
       const version = await runProcess('yt-dlp', ['--version'], { cwd: process.cwd() });
       console.log('[colab-pool] using yt-dlp ' + version.trim());
     } catch {
