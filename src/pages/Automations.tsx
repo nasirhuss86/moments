@@ -14,6 +14,7 @@ import { createApiKey, revokeApiKey } from '../services/developer';
 import {
   cancelAutomationJob,
   deleteColabSettings,
+  deleteYoutubeCookies,
   deleteAutomationJob,
   createAutomation,
   deleteAutomation,
@@ -22,6 +23,7 @@ import {
   queueAutomationJob,
   resumeAutomationJob,
   saveColabSettings,
+  saveYoutubeCookies,
   updateAutomation,
   type AutomationConfig,
   type AutomationData,
@@ -174,7 +176,7 @@ function AutomationBuilder({
         <label className="mt-4 block text-[13px] font-semibold text-fg">
           Source cookies (optional)
           <input type="file" accept=".txt,text/plain" onChange={(e) => { setCookieFile(e.target.files?.[0] || null); setClearCookies(false); }} className="mt-1.5 block w-full rounded-[14px] border border-line bg-surface px-3 py-2.5 text-[13px] text-muted file:mr-3 file:rounded-full file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-[12px] file:font-semibold file:text-primary" />
-          <span className="mt-1 block text-[12px] font-normal text-muted">Netscape cookies.txt format. Used by website downloads or authenticated .torrent URLs in this automation.</span>
+          <span className="mt-1 block text-[12px] font-normal text-muted">Optional per-pipeline fallback for authenticated sources. Saved shared YouTube cookies take priority for YouTube jobs.</span>
           {initial?.hasCookies && !cookieFile && (
             <span className="mt-2 flex items-center gap-2 text-[12px] font-medium text-muted">
               <KeyRound size={14} className="text-primary" /> A cookies file is saved.
@@ -357,6 +359,79 @@ function AutomationCard({
   );
 }
 
+function YoutubeDownloadCookies({
+  settings,
+  onSaved,
+  toast,
+}: {
+  settings: NonNullable<AutomationData['youtubeCookies']>;
+  onSaved: () => Promise<void>;
+  toast: (message: string) => void;
+}) {
+  const [cookiesText, setCookiesText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const fieldClass = 'mt-1.5 w-full rounded-[14px] border border-line bg-surface px-3.5 py-2.5 text-[12px] font-mono text-fg outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-primary/15';
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!cookiesText.trim()) return;
+    setError('');
+    setSaving(true);
+    try {
+      await saveYoutubeCookies(cookiesText.trim());
+      setCookiesText('');
+      await onSaved();
+      toast('Shared YouTube download cookies saved');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not save YouTube download cookies.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clear = async () => {
+    if (!window.confirm('Clear the shared YouTube cookies? New YouTube jobs will use pipeline cookies if available.')) return;
+    setError('');
+    setSaving(true);
+    try {
+      await deleteYoutubeCookies();
+      setCookiesText('');
+      await onSaved();
+      toast('Shared YouTube download cookies cleared');
+    } catch (reason) {
+      setError((reason as Error).message || 'Could not clear YouTube download cookies.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="mt-5 rounded-[20px] border border-line bg-surface p-4 shadow-[0_0_0_1px_var(--border)] sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-fg/[0.045] text-primary"><KeyRound size={19} /></span>
+        <div>
+          <h2 className="text-[15px] font-bold text-fg">YouTube download cookies</h2>
+          <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Paste your YouTube cookies.txt text once. It is encrypted at rest and automatically passed to yt-dlp for every YouTube job in this workspace.</p>
+          {settings.configured && <p className="mt-1 text-[12px] font-medium text-muted">{settings.cookieCount} cookies saved{settings.updatedAt ? ' - updated ' + new Date(settings.updatedAt).toLocaleString() : ''}</p>}
+        </div>
+      </div>
+      <form onSubmit={(event) => void save(event)} className="mt-4 grid gap-3">
+        <label className="block text-[12.5px] font-semibold text-fg">
+          Netscape-format cookie file contents
+          <textarea className={cn(fieldClass, 'min-h-32 resize-y')} value={cookiesText} onChange={(event) => setCookiesText(event.target.value)} placeholder={settings.configured ? 'Cookies are saved securely. Paste a fresh cookies.txt export here to replace them.' : 'Paste the full contents of your YouTube cookies.txt export here.'} spellCheck={false} />
+          <span className="mt-1 block font-normal leading-relaxed text-muted">Use Netscape cookies.txt text, not Cookie-Editor JSON. These are the YouTube cookies yt-dlp uses. Google sign-in cookies below are only for keeping the Colab browser connected.</span>
+        </label>
+        {error && <p role="alert" className="text-[12.5px] text-danger">{error}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary" size="sm" icon={Save} disabled={saving || !cookiesText.trim()}>{saving ? 'Saving...' : 'Save YouTube cookies'}</Button>
+          {settings.configured && <Button type="button" size="sm" icon={Trash2} onClick={() => void clear()} disabled={saving}>Clear saved cookies</Button>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function ColabKeeperSettings({
   settings,
   online,
@@ -382,9 +457,9 @@ function ColabKeeperSettings({
       await saveColabSettings(notebookUrl.trim(), cookiesJson.trim() || undefined);
       setCookiesJson('');
       await onSaved();
-      toast('YouTube connection saved');
+      toast('Colab browser connection saved');
     } catch (reason) {
-      setError((reason as Error).message || 'Could not save the YouTube connection.');
+      setError((reason as Error).message || 'Could not save the Colab browser connection.');
     } finally {
       setSaving(false);
     }
@@ -406,7 +481,7 @@ function ColabKeeperSettings({
   };
 
   const removeSettings = async () => {
-    if (!window.confirm('Disconnect YouTube downloads and remove the saved Google sign-in?')) return;
+    if (!window.confirm('Disconnect the Colab browser and remove its Google sign-in cookies? Shared YouTube download cookies will stay saved.')) return;
     setError('');
     setSaving(true);
     try {
@@ -414,9 +489,9 @@ function ColabKeeperSettings({
       setNotebookUrl('');
       setCookiesJson('');
       await onSaved();
-      toast('YouTube connection removed');
+      toast('Colab browser connection removed');
     } catch (reason) {
-      setError((reason as Error).message || 'Could not remove the YouTube connection.');
+      setError((reason as Error).message || 'Could not remove the Colab browser connection.');
     } finally {
       setSaving(false);
     }
@@ -430,8 +505,8 @@ function ColabKeeperSettings({
         <div className="flex items-start gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-fg/[0.045] text-primary"><LockKeyhole size={19} /></span>
           <div>
-          <h2 className="text-[15px] font-bold text-fg">YouTube account connection</h2>
-            <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Connect your Google account to enable YouTube downloads. Other automation jobs continue to work independently.</p>
+          <h2 className="text-[15px] font-bold text-fg">Colab browser connection</h2>
+            <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">Keep the private Colab notebook signed in. YouTube download cookies for yt-dlp are saved separately above.</p>
           </div>
         </div>
         <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] font-semibold', online ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[#f4b942]/15 text-[#996600] dark:text-[#f4c660]')}>
@@ -443,7 +518,7 @@ function ColabKeeperSettings({
       <div className="mt-4 grid gap-3 rounded-[15px] bg-fg/[0.035] p-3.5 text-[12px] leading-relaxed text-muted sm:grid-cols-3">
         <p><span className="font-semibold text-fg">1.</span> Download the template, use Colab’s Upload tab to open it, then save a private copy to Google Drive.</p>
         <p><span className="font-semibold text-fg">2.</span> Copy the three connection values below into the setup cell in your saved copy, then save it.</p>
-        <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide your Google sign-in cookies.</p>
+        <p><span className="font-semibold text-fg">3.</span> Paste its private URL and provide Google sign-in cookies for the Colab browser.</p>
       </div>
 
       <form onSubmit={(event) => void save(event)} className="mt-4 grid gap-3">
@@ -452,9 +527,9 @@ function ColabKeeperSettings({
           <input className={fieldClass} type="url" required value={notebookUrl} onChange={(event) => setNotebookUrl(event.target.value)} placeholder="https://colab.research.google.com/drive/…" />
         </label>
         <label className="block text-[12.5px] font-semibold text-fg">
-          Google sign-in {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} cookies saved</span>}
+          Google sign-in for Colab {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} cookies saved</span>}
           <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a new Cookie-Editor JSON export only to replace it.' : 'Paste the Cookie-Editor JSON export for your Google sign-in.'} spellCheck={false} />
-          <span className="mt-1 block font-normal leading-relaxed text-muted">Your Google sign-in is separate from each pipeline’s optional source cookies. It is encrypted before storage and cleared from this form after saving.</span>
+          <span className="mt-1 block font-normal leading-relaxed text-muted">These cookies authenticate the headless browser with Colab only. yt-dlp uses the separate shared YouTube cookies field above. This export is encrypted at rest and cleared from this form after saving.</span>
         </label>
         {error && <p role="alert" className="text-[12.5px] text-danger">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -472,7 +547,7 @@ function ColabKeeperSettings({
 
 export default function Automations() {
   const toast = useUi((state) => state.toast);
-  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, colabConfigured: false, isAdmin: false, colabSettings: null, automations: [], jobs: [] });
+  const [data, setData] = useState<AutomationData>({ runnerOnline: false, colabRunnerOnline: false, colabConfigured: false, isAdmin: false, colabSettings: null, youtubeCookies: null, automations: [], jobs: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
@@ -595,6 +670,7 @@ export default function Automations() {
         </div>
       </div>
 
+      {data.isAdmin && data.youtubeCookies && <YoutubeDownloadCookies settings={data.youtubeCookies} onSaved={() => refresh(true)} toast={toast} />}
       {data.isAdmin && data.colabSettings && <ColabKeeperSettings settings={data.colabSettings} online={data.colabRunnerOnline} onSaved={() => refresh(true)} toast={toast} />}
 
       {loadError && <p role="alert" className="mt-4 rounded-[14px] bg-danger/10 px-4 py-3 text-[13px] text-danger">{loadError}</p>}

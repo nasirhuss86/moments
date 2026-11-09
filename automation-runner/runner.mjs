@@ -648,7 +648,10 @@ async function main() {
         await sleep(pollMs);
         continue;
       }
-      console.log('[' + job.id + '] started ' + job.jobName + ' (' + job.config.sourceType + '/' + job.config.outputMode + ')');
+      const cookieNote = job.config.sourceType === 'yt-dlp' && isYouTubeUrl(job.sourceUrl)
+        ? ' [YouTube cookies: ' + (job.cookieSource || (job.cookiesText ? 'automation' : 'none')) + ']'
+        : '';
+      console.log('[' + job.id + '] started ' + job.jobName + ' (' + job.config.sourceType + '/' + job.config.outputMode + ')' + cookieNote);
       try {
         await runJob(job);
         console.log('[' + job.id + '] complete');

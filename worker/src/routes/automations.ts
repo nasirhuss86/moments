@@ -54,6 +54,12 @@ interface ColabSettingsRow {
   updated_at: number;
 }
 
+interface YoutubeCookiesRow {
+  cookies_enc: string;
+  cookie_count: number;
+  updated_at: number;
+}
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const b64u = (bytes: Uint8Array) => {
@@ -184,6 +190,14 @@ function validateColabCookies(value: string) {
   return valid.length;
 }
 
+function validateYoutubeCookies(value: string) {
+  if (enc.encode(value).byteLength > 2_000_000) fail(413, 'YouTube cookies.txt exceeds 2 MB');
+  if (!value.includes('# Netscape HTTP Cookie File')) fail(400, 'Paste a Netscape format YouTube cookies.txt export');
+  const entries = value.split(/\r?\n/).filter((line) => line && (!line.startsWith('#') || line.startsWith('#HttpOnly_')) && line.split(String.fromCharCode(9)).length >= 7);
+  if (!entries.length) fail(400, 'No Netscape cookie records were found in that export');
+  return entries.length;
+}
+
 async function ownedAutomation(c: Ctx, id: string) {
   const row = await c.env.DB.prepare(
     `SELECT a.*, k.key_prefix, k.revoked AS key_revoked FROM automations a
@@ -211,7 +225,7 @@ async function requireRunner(c: Ctx) {
 
 automations.get('/automations', requireAuth, async (c) => {
   const ownerId = c.get('userId');
-  const [automationRows, jobRows, runnerRows, userRow, colabRow] = await Promise.all([
+  const [automationRows, jobRows, runnerRows, userRow, colabRow, youtubeCookiesRow] = await Promise.all([
     c.env.DB.prepare(
       `SELECT a.id, a.name, a.config_json, a.cookies_enc, a.enabled, a.api_key_id, a.created_at, a.updated_at,
               k.key_prefix, k.revoked AS key_revoked
@@ -226,6 +240,7 @@ automations.get('/automations', requireAuth, async (c) => {
     c.env.DB.prepare(`SELECT id, last_seen_at FROM automation_runner_status WHERE id IN ('azure', 'colab')`).all<{ id: string; last_seen_at: number }>(),
     c.env.DB.prepare(`SELECT is_admin FROM users WHERE id = ?`).bind(ownerId).first<{ is_admin: number }>(),
     c.env.DB.prepare(`SELECT config_enc, cookie_count, updated_at FROM automation_colab_settings WHERE id = 'default'`).first<ColabSettingsRow>(),
+    c.env.DB.prepare('SELECT cookie_count, updated_at FROM automation_youtube_cookies WHERE id = ?').bind('default').first<Omit<YoutubeCookiesRow, 'cookies_enc'>>(),
   ]);
   const jobs = await Promise.all(jobRows.results.map(async (row) => publicJob(row, await openSecret(c.env, row.source_enc))));
   const runnerSeen = new Map(runnerRows.results.map((runner) => [runner.id, runner.last_seen_at]));
@@ -241,6 +256,11 @@ automations.get('/automations', requireAuth, async (c) => {
       notebookUrl: colabConfig?.notebookUrl || '',
       cookieCount: colabRow?.cookie_count || 0,
       updatedAt: colabRow?.updated_at || null,
+    } : null,
+    youtubeCookies: isAdmin ? {
+      configured: Boolean(youtubeCookiesRow),
+      cookieCount: youtubeCookiesRow?.cookie_count || 0,
+      updatedAt: youtubeCookiesRow?.updated_at || null,
     } : null,
     automations: automationRows.results.map((row) => ({
       id: row.id,
@@ -285,6 +305,21 @@ automations.post('/automations/colab-settings', requireAuth, requireAdmin, async
 
 automations.delete('/automations/colab-settings', requireAuth, requireAdmin, async (c) => {
   await c.env.DB.prepare(`DELETE FROM automation_colab_settings WHERE id = 'default'`).run();
+  return c.json({ ok: true });
+});
+
+automations.post('/automations/youtube-cookies', requireAuth, requireAdmin, async (c) => {
+  const b = await body<{ cookiesText?: string }>(c);
+  const cookiesText = typeof b.cookiesText === 'string' ? b.cookiesText.trim() : '';
+  const cookieCount = validateYoutubeCookies(cookiesText);
+  const updatedAt = now();
+  await c.env.DB.prepare('INSERT INTO automation_youtube_cookies (id, cookies_enc, cookie_count, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET cookies_enc = excluded.cookies_enc, cookie_count = excluded.cookie_count, updated_at = excluded.updated_at')
+    .bind('default', await seal(c.env, cookiesText), cookieCount, updatedAt).run();
+  return c.json({ ok: true, configured: true, cookieCount, updatedAt });
+});
+
+automations.delete('/automations/youtube-cookies', requireAuth, requireAdmin, async (c) => {
+  await c.env.DB.prepare('DELETE FROM automation_youtube_cookies WHERE id = ?').bind('default').run();
   return c.json({ ok: true });
 });
 
@@ -477,10 +512,24 @@ automations.get('/automations/runner/next', async (c) => {
     return c.json({ job: null });
   }
   try {
-    const cookiesText = automation.cookies_enc ? await openSecret(c.env, automation.cookies_enc) : null;
     const apiKey = await openSecret(c.env, automation.api_key_enc);
     const sourceUrl = await openSecret(c.env, job.source_enc);
     const config = JSON.parse(job.config_json) as ReturnType<typeof configFrom>;
+    let cookiesText: string | null = null;
+    let cookieSource: 'shared' | 'automation' | 'none' = 'none';
+    if (worker === 'colab' && config.sourceType === 'yt-dlp') {
+      const sharedCookies = await c.env.DB.prepare('SELECT cookies_enc FROM automation_youtube_cookies WHERE id = ?')
+        .bind('default')
+        .first<Pick<YoutubeCookiesRow, 'cookies_enc'>>();
+      if (sharedCookies) {
+        cookiesText = await openSecret(c.env, sharedCookies.cookies_enc);
+        cookieSource = 'shared';
+      }
+    }
+    if (!cookiesText && automation.cookies_enc) {
+      cookiesText = await openSecret(c.env, automation.cookies_enc);
+      cookieSource = 'automation';
+    }
     const totalStages = config.outputMode === 'audio_mp3' ? 4 : 3;
     await c.env.DB.prepare(`UPDATE automation_jobs SET total_stages = ? WHERE id = ?`).bind(totalStages, job.id).run();
     const resumeState = job.runner_state_enc ? JSON.parse(await openSecret(c.env, job.runner_state_enc)) : null;
@@ -497,6 +546,7 @@ automations.get('/automations/runner/next', async (c) => {
         totalStages,
         apiKey,
         cookiesText,
+        cookieSource,
         resumeState,
       },
     });
