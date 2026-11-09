@@ -249,9 +249,10 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
       '--retry-sleep', 'extractor:exp=10:120:2', '--retry-sleep', 'http:exp=5:60:2',
     );
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
-    else if (job.config.outputMode === 'video_best') {
-      args.push('--format', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mkv');
-      if (isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
+    else {
+      args.push('--format', 'bestvideo+bestaudio/best', '--format-sort', 'res,fps', '--format-sort-force');
+      if (job.config.outputMode === 'video_best') args.push('--merge-output-format', 'mkv');
+      if (job.config.outputMode === 'video_best' && isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
         args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 16 -s 16 -c');
       }
     }
