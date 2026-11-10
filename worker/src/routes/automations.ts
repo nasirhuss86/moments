@@ -197,20 +197,51 @@ function isYouTubeSource(sourceUrl: string) {
     host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com');
 }
 
+function normalizeColabCookieDomain(value: unknown) {
+  return typeof value === 'string' ? value.replace(/^#HttpOnly_/i, '').trim().toLowerCase().replace(/^\./, '') : '';
+}
+
+function isColabCookieDomain(domain: string) {
+  return domain === 'google.com' || domain.endsWith('.google.com') ||
+    domain === 'googleusercontent.com' || domain.endsWith('.googleusercontent.com') ||
+    domain === 'colab.research.google.com';
+}
+
+function parseNetscapeColabCookies(value: string) {
+  return value.split(/\r?\n/).flatMap((line) => {
+    if (!line || (line.startsWith('#') && !/^#HttpOnly_/i.test(line))) return [];
+    const fields = line.split('\t');
+    if (fields.length !== 7) return [];
+    const [rawDomain, includeSubdomains, cookiePath, secure, expiry, name, cookieValue] = fields;
+    const domain = normalizeColabCookieDomain(rawDomain);
+    if (!domain || !name || !cookiePath.startsWith('/') ||
+        !/^(true|false)$/i.test(includeSubdomains) || !/^(true|false)$/i.test(secure) ||
+        !/^-?\d+$/.test(expiry) || !isColabCookieDomain(domain)) return [];
+    return [{ name, value: cookieValue, domain }];
+  });
+}
+
 function validateColabCookies(value: string) {
   if (enc.encode(value).byteLength > 128_000) fail(413, 'Google cookie export exceeds 128 KB');
-  let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch { fail(400, 'Paste a valid Cookie-Editor JSON export'); }
-  const cookies = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { cookies?: unknown }).cookies) ? (parsed as { cookies: unknown[] }).cookies : []);
+  const input = value.replace(/^\uFEFF/, '').trim();
+  let cookies: unknown[];
+  try {
+    const parsed: unknown = JSON.parse(input);
+    cookies = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { cookies?: unknown }).cookies)
+        ? (parsed as { cookies: unknown[] }).cookies
+        : [];
+  } catch {
+    cookies = parseNetscapeColabCookies(input);
+  }
   const valid = cookies.filter((cookie) => {
     if (!cookie || typeof cookie !== 'object') return false;
     const item = cookie as { name?: unknown; value?: unknown; domain?: unknown };
-    const domain = typeof item.domain === 'string' ? item.domain.toLowerCase().replace(/^\./, '') : '';
     return typeof item.name === 'string' && item.name.length > 0 && typeof item.value === 'string' &&
-      (domain === 'google.com' || domain.endsWith('.google.com') || domain === 'googleusercontent.com' ||
-        domain.endsWith('.googleusercontent.com') || domain === 'colab.research.google.com');
+      isColabCookieDomain(normalizeColabCookieDomain(item.domain));
   });
-  if (!valid.length) fail(400, 'No Google or Colab login cookies were found in that export');
+  if (!valid.length) fail(400, 'No Google or Colab login cookies found. Paste Cookie-Editor JSON or Netscape cookies.txt.');
   return valid.length;
 }
 

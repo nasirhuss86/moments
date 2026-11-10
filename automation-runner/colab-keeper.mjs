@@ -13,10 +13,43 @@ const signInMessage = 'Google sign-in is required. Paste a fresh Google sign-in 
 
 class SignInRequiredError extends Error {}
 
+function parseNetscapeCookies(raw) {
+  return raw.split(/\r?\n/).flatMap((line) => {
+    if (!line || (line.startsWith('#') && !/^#HttpOnly_/i.test(line))) return [];
+    const fields = line.split('\t');
+    if (fields.length !== 7) return [];
+    const [rawDomain, includeSubdomains, cookiePath, secure, expiryText, name, value] = fields;
+    const httpOnly = /^#HttpOnly_/i.test(rawDomain);
+    const domainName = rawDomain.replace(/^#HttpOnly_/i, '').trim().toLowerCase().replace(/^\./, '');
+    const expiry = Number(expiryText);
+    if (!domainName || !name || !cookiePath.startsWith('/') ||
+        !/^(true|false)$/i.test(includeSubdomains) || !/^(true|false)$/i.test(secure) ||
+        !/^-?\d+$/.test(expiryText) || !Number.isFinite(expiry)) return [];
+    return [{
+      name,
+      value,
+      domain: includeSubdomains.toLowerCase() === 'true' ? '.' + domainName : domainName,
+      path: cookiePath,
+      secure: secure.toLowerCase() === 'true',
+      httpOnly,
+      sameSite: 'Lax',
+      ...(expiry > 0 ? { expires: Math.floor(expiry) } : {}),
+    }];
+  });
+}
+
 function parseCookies(raw) {
-  const parsed = JSON.parse(raw);
+  const input = raw.replace(/^\uFEFF/, '').trim();
+  let parsed;
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    const cookies = parseNetscapeCookies(input);
+    if (!cookies.length) throw new Error('Google cookie export must be Cookie-Editor JSON or Netscape cookies.txt.');
+    return cookies;
+  }
   const source = Array.isArray(parsed) ? parsed : parsed?.cookies;
-  if (!Array.isArray(source)) throw new Error('Google cookie export must be a Cookie-Editor JSON array.');
+  if (!Array.isArray(source)) throw new Error('Google cookie export must be Cookie-Editor JSON or Netscape cookies.txt.');
   return source.flatMap((cookie) => {
     if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || typeof cookie.domain !== 'string') return [];
     let domain = cookie.domain.trim().toLowerCase();

@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
 import { cn } from '../../utils/format';
 import { Popover } from './Menu';
 
 export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
+  icon?: LucideIcon;
+  detail?: string;
 }
 
 interface SelectProps<T extends string> {
@@ -27,6 +29,7 @@ export function Select<T extends string>({ label, value, options, onChange, clas
   const [menuWidth, setMenuWidth] = useState(280);
   const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
   const selected = options[selectedIndex];
+  const SelectedIcon = selected?.icon;
 
   useEffect(() => {
     if (!open || options.length === 0) return;
@@ -37,7 +40,7 @@ export function Select<T extends string>({ label, value, options, onChange, clas
 
   const showOptions = () => {
     const anchorWidth = triggerRef.current?.getBoundingClientRect().width ?? 280;
-    setMenuWidth(Math.min(anchorWidth, window.innerWidth - 16));
+    setMenuWidth(Math.min(anchorWidth, Math.max(0, document.documentElement.clientWidth - 16)));
     setActiveIndex(selectedIndex);
     setOpen(true);
   };
@@ -97,7 +100,10 @@ export function Select<T extends string>({ label, value, options, onChange, clas
           className,
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{selected?.label ?? 'No options available'}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+          {SelectedIcon && <SelectedIcon size={15} strokeWidth={2} className="shrink-0 text-primary" aria-hidden />}
+          <span className="min-w-0 truncate" title={selected?.label}>{selected?.label ?? 'No options available'}</span>
+        </span>
         <ChevronDown size={16} strokeWidth={2} className={cn('shrink-0 text-muted transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
 
@@ -107,11 +113,12 @@ export function Select<T extends string>({ label, value, options, onChange, clas
         onClose={() => closeOptions()}
         align="start"
         width={menuWidth}
-        className="max-h-[min(19rem,60dvh)] overflow-y-auto"
+        className="select-popover-menu max-h-[min(19rem,60dvh)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto border border-line shadow-[0_18px_48px_-26px_rgb(0_0_0/0.65)]"
       >
-        <div id={`${id}-options`} role="listbox" aria-label={label} className="flex flex-col gap-0.5">
+        <div id={`${id}-options`} role="listbox" aria-label={label} className="flex min-w-0 flex-col gap-0.5 overflow-x-hidden">
           {options.map((option, index) => {
             const isSelected = option.value === value;
+            const OptionIcon = option.icon;
             return (
               <button
                 key={option.value}
@@ -124,11 +131,13 @@ export function Select<T extends string>({ label, value, options, onChange, clas
                 onMouseEnter={() => setActiveIndex(index)}
                 onKeyDown={(event) => onOptionKeyDown(event, index)}
                 className={cn(
-                  'flex min-h-10 w-full items-center gap-2.5 rounded-[11px] px-3 text-left text-[13.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+                  'flex min-h-10 min-w-0 w-full items-center gap-2.5 overflow-hidden rounded-[11px] px-3 text-left text-[13.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
                   isSelected ? 'bg-primary-soft text-primary-soft-fg font-semibold' : 'text-fg hover:bg-fg/[0.055]',
                 )}
               >
-                <span className="min-w-0 flex-1">{option.label}</span>
+                {OptionIcon && <OptionIcon size={15} strokeWidth={2} className="shrink-0 text-primary" aria-hidden />}
+                <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={option.label}>{option.label}</span>
+                {option.detail && <span className="shrink-0 text-[11px] font-medium text-muted">{option.detail}</span>}
                 {isSelected && <Check size={15} strokeWidth={2.4} className="shrink-0" aria-hidden />}
               </button>
             );

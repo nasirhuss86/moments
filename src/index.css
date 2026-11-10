@@ -290,6 +290,10 @@ button:disabled {
   --liquid-glass-tint: rgb(18 20 25 / 0.9);
 }
 
+.liquid-glass-panel.select-popover-menu {
+  --liquid-glass-tint: color-mix(in srgb, var(--surface) 98%, transparent);
+}
+
 .glass {
   position: relative;
   isolation: isolate;

@@ -557,8 +557,8 @@ function ColabKeeperSettings({
         </label>
         <label className="block text-[12.5px] font-semibold text-fg">
           Google sign-in for Colab {settings.configured && <span className="font-normal text-muted">· {settings.cookieCount} cookies saved</span>}
-          <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a new Cookie-Editor JSON export only to replace it.' : 'Paste the Cookie-Editor JSON export for your Google sign-in.'} spellCheck={false} />
-          <span className="mt-1 block font-normal leading-relaxed text-muted">These cookies authenticate the headless browser with Colab only. yt-dlp uses the separate shared YouTube cookies field above. This export is encrypted at rest and cleared from this form after saving.</span>
+          <textarea className={cn(fieldClass, 'min-h-28 resize-y font-mono text-[11.5px]')} value={cookiesJson} onChange={(event) => setCookiesJson(event.target.value)} placeholder={settings.configured ? 'Already saved securely. Paste a fresh Cookie-Editor JSON or Netscape cookies.txt export to replace it.' : 'Paste Cookie-Editor JSON or Netscape cookies.txt for your Google sign-in.'} spellCheck={false} />
+          <span className="mt-1 block font-normal leading-relaxed text-muted">Supported formats: Cookie-Editor JSON and Netscape cookies.txt. These cookies authenticate the headless browser with Colab only; yt-dlp uses the separate shared YouTube cookies field above. This export is encrypted at rest and cleared from this form after saving.</span>
         </label>
         {error && <p role="alert" className="text-[12.5px] text-danger">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">

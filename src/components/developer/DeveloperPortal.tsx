@@ -14,7 +14,9 @@ import {
   Lock, 
   AlertCircle,
   Eye,
-  FileCode,
+  File as FileIcon,
+  Image as ImageIcon,
+  Video,
   Radio,
   Sparkles
 } from 'lucide-react';
@@ -387,7 +389,9 @@ export function DeveloperPortal({ onClose }: DeveloperPortalProps) {
                   compact
                   options={photos.map((p) => ({
                     value: p.id,
-                    label: `${p.isVideo ? '🎥 [Video]' : '🖼️ [Photo]'} ${p.title || p.id} (${Math.round(p.bytes / 1024 / 1024 * 10) / 10} MB)`,
+                    icon: p.isVideo ? Video : ImageIcon,
+                    label: p.title || p.id,
+                    detail: (Math.round(p.bytes / 1024 / 1024 * 10) / 10) + ' MB',
                   }))}
                 />
               </label>
@@ -580,8 +584,10 @@ console.log(json.item.mediaUrl);`}</pre>
                 </label>
 
                 {uploadFile && (
-                  <div className="text-xs text-muted font-mono">
-                    Selected: {uploadFile.name} ({Math.round(uploadFile.size / 1024)} KB)
+                  <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border)] bg-fg/[0.035] px-3 py-2 text-xs text-muted">
+                    <FileIcon size={15} className="shrink-0 text-primary" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate" title={uploadFile.name}>{uploadFile.name}</span>
+                    <span className="shrink-0 text-[11px]">{Math.round(uploadFile.size / 1024)} KB</span>
                   </div>
                 )}
 
