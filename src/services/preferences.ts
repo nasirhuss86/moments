@@ -1,4 +1,4 @@
-import type { GalleryLayout, Preferences, ThemePref } from '../types';
+import type { GalleryLayout, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 
 export interface StoredPreferences {
   preferences: Preferences;
@@ -20,16 +20,19 @@ export interface PreferencesApi {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   appearance: { theme: 'system', galleryLayout: 'studio', developerOptions: false },
+  security: { secureVaultAutoLock: '5' },
 };
 
 const THEMES: ThemePref[] = ['light', 'dark', 'system'];
 const LAYOUTS: GalleryLayout[] = ['mosaic', 'timeline', 'studio'];
+const AUTO_LOCKS: SecureVaultAutoLock[] = ['1', '5', '15', '60', 'leave'];
 /** Layout ids saved by earlier versions. */
 const LEGACY_LAYOUTS: Record<string, GalleryLayout> = { pinterest: 'mosaic', classic: 'timeline', minimal: 'studio' };
 
 /** Validates untrusted input (cache, server, other tabs) into a complete Preferences object. */
 export function normalizePreferences(raw: unknown): Preferences {
   const a = (raw as Partial<Preferences> | null)?.appearance;
+  const security = (raw as Partial<Preferences> | null)?.security;
   const layout = (a?.galleryLayout as string | undefined) ?? '';
   const mapped = (LEGACY_LAYOUTS[layout] ?? layout) as GalleryLayout;
   return {
@@ -37,6 +40,11 @@ export function normalizePreferences(raw: unknown): Preferences {
       theme: THEMES.includes(a?.theme as ThemePref) ? (a!.theme as ThemePref) : DEFAULT_PREFERENCES.appearance.theme,
       galleryLayout: LAYOUTS.includes(mapped) ? mapped : DEFAULT_PREFERENCES.appearance.galleryLayout,
       developerOptions: typeof a?.developerOptions === 'boolean' ? a.developerOptions : false,
+    },
+    security: {
+      secureVaultAutoLock: AUTO_LOCKS.includes(security?.secureVaultAutoLock as SecureVaultAutoLock)
+        ? (security!.secureVaultAutoLock as SecureVaultAutoLock)
+        : DEFAULT_PREFERENCES.security.secureVaultAutoLock,
     },
   };
 }

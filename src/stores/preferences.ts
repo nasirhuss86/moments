@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GalleryLayout, Preferences, ThemePref } from '../types';
+import type { GalleryLayout, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 import {
   accountPreferencesApi,
   DEFAULT_PREFERENCES,
@@ -17,6 +17,7 @@ interface PreferencesState {
   setTheme: (theme: ThemePref) => void;
   setGalleryLayout: (layout: GalleryLayout) => void;
   setDeveloperOptions: (developerOptions: boolean) => void;
+  setSecureVaultAutoLock: (secureVaultAutoLock: SecureVaultAutoLock) => void;
   /** Loads the account's preferences and keeps them in sync. Call on sign-in. */
   connect: (accountId: string) => () => void;
 }
@@ -42,6 +43,16 @@ export const usePreferences = create<PreferencesState>()((set, get) => {
     const id = accountId;
     if (id) saveTimer = window.setTimeout(() => void api.save(id, value), 250);
   };
+  const updateSecurity = (patch: Partial<Preferences['security']>) => {
+    const value: StoredPreferences = {
+      preferences: { ...get().preferences, security: { ...get().preferences.security, ...patch } },
+      updatedAt: Date.now(),
+    };
+    apply(value);
+    window.clearTimeout(saveTimer);
+    const id = accountId;
+    if (id) saveTimer = window.setTimeout(() => void api.save(id, value), 250);
+  };
 
   return {
     preferences: cached?.preferences ?? DEFAULT_PREFERENCES,
@@ -51,6 +62,7 @@ export const usePreferences = create<PreferencesState>()((set, get) => {
     setTheme: (theme) => update({ theme }),
     setGalleryLayout: (galleryLayout) => update({ galleryLayout }),
     setDeveloperOptions: (developerOptions) => update({ developerOptions }),
+    setSecureVaultAutoLock: (secureVaultAutoLock) => updateSecurity({ secureVaultAutoLock }),
 
     connect: (id) => {
       accountId = id;

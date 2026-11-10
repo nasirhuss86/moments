@@ -9,6 +9,8 @@
     "build": "npm run sync:notebook && tsc -b && tsc -p worker/tsconfig.json && vite build",
     "start": "node railway/server.mjs",
     "lint": "oxlint",
+    "test": "node --test",
+    "test:api:security": "node worker/src/account-security.integration.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
     "dev:automation": "node automation-runner/runner.mjs",

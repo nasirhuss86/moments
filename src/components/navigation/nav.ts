@@ -1,4 +1,4 @@
-import { BookImage, Clock3, FolderOpen, Heart, Image, MapPin, Search, Share2, Trash2, Workflow, type LucideIcon } from 'lucide-react';
+import { BookImage, Clock3, FolderOpen, Heart, Image, MapPin, Search, Share2, ShieldCheck, Trash2, Workflow, type LucideIcon } from 'lucide-react';
 
 export interface NavEntry {
   to: string;
@@ -15,6 +15,7 @@ export const SIDEBAR_NAV: NavEntry[] = [
   { to: '/map', label: 'Places', icon: MapPin },
   { to: '/sharing', label: 'Sharing', icon: Share2 },
   { to: '/library', label: 'Library', icon: FolderOpen },
+  { to: '/vault', label: 'Vault', icon: ShieldCheck },
   { to: '/automations', label: 'Automations', icon: Workflow },
   { to: '/trash', label: 'Trash', icon: Trash2 },
 ];

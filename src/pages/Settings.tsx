@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from 'lucide-react';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
+import { SecurityControls } from '../components/SecurityControls';
 import { cn } from '../utils/format';
 import { post } from '../services/api';
 import { useLibrary } from '../stores/library';
@@ -18,6 +19,7 @@ import { Avatar, Segmented } from '../components/ui/Primitives';
 import { Sheet } from '../components/ui/Sheet';
 import { Button } from '../components/ui/Button';
 import { HeaderSkeleton, ListSkeleton } from '../components/ui/Skeletons';
+import { useSecureVault } from '../services/secureVault';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -272,6 +274,7 @@ export default function Settings() {
           <Row icon={Search} label="On-device search" detail="Your library is searched in this browser, never on a server" />
           <Row icon={KeyRound} label="Change password" detail="We can’t reset it, so keep it safe" onClick={() => setPassword(true)} />
           <Row icon={Smartphone} label="Sign out other devices" detail="Keeps this device signed in" onClick={() => setSignOutOthers(true)} />
+          <SecurityControls />
           <Row icon={LogOut} label="Sign out" danger onClick={() => void logout().then(() => navigate('/login', { replace: true }))} />
         </Group>
 
@@ -289,7 +292,10 @@ export default function Settings() {
         title="Sign out other devices?"
         description="Every other browser and phone will need your password again."
         confirmLabel="Sign out others"
-        onConfirm={() => void post('/me/sessions/revoke-others').then(() => toast('Other devices signed out'), (e) => toast((e as Error).message))}
+        onConfirm={() => {
+          useSecureVault.getState().lock();
+          void post('/me/sessions/revoke-others').then(() => toast('Other devices signed out'), (e) => toast((e as Error).message));
+        }}
       />
     </div>
   );

@@ -67,12 +67,12 @@ export async function decryptJson<T>(key: CryptoKey, b64: string): Promise<T> {
 }
 
 /** Encrypts a raw key with another key (used for every key-wrapping step). */
-export async function wrapRaw(raw: Uint8Array<ArrayBuffer>, wrappingKey: CryptoKey): Promise<string> {
-  return b64u(await encryptBytes(wrappingKey, raw, 'key'));
+export async function wrapRaw(raw: Uint8Array<ArrayBuffer>, wrappingKey: CryptoKey, aad = 'key'): Promise<string> {
+  return b64u(await encryptBytes(wrappingKey, raw, aad));
 }
 
-export async function unwrapRaw(wrapped: string, wrappingKey: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await decryptBytes(wrappingKey, fromB64u(wrapped), 'key'));
+export async function unwrapRaw(wrapped: string, wrappingKey: CryptoKey, aad = 'key'): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await decryptBytes(wrappingKey, fromB64u(wrapped), aad));
 }
 
 export async function unwrapKey(wrapped: string, wrappingKey: CryptoKey, extractable = true): Promise<CryptoKey> {

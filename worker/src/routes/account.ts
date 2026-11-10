@@ -2,8 +2,14 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { b64url, body, createSession, destroySession, fail, hexToBytes, hmacHex, now, newId, requireAuth, safeEqual, sha256Hex, str, SESSION_COOKIE, type App, type Ctx } from '../lib';
 import { randomId } from '../storage';
+import { openTotpSeed, recordSecurityEvent, sealTotpSeed } from '../security';
+import { verifyTotpCode } from '../totp';
 
 const MIN_ITERATIONS = 310_000;
+const LOGIN_CHALLENGE_MS = 5 * 60_000;
+const TWO_FACTOR_WINDOW_MS = 15 * 60_000;
+const TWO_FACTOR_MAX_FAILURES = 5;
+const RECOVERY_CODE_RE = /^[A-HJ-NP-Z2-9]{12}$/;
 
 interface UserRow {
   id: string;
@@ -25,6 +31,20 @@ const normUsername = (u: unknown) => str(u, 'username', 64).trim().toLowerCase()
 function checkUsername(u: string) {
   if (!USERNAME_RE.test(u)) fail(400, 'Usernames are 3–24 characters: letters, numbers, dots or underscores');
   if (/[._]{2}/.test(u)) fail(400, 'Usernames can’t have two dots or underscores in a row');
+}
+
+async function verifyPasswordKey(c: Ctx, userId: string, authKey: unknown) {
+  const key = str(authKey, 'authKey', 128);
+  const u = await c.env.DB.prepare(`SELECT auth_hash, auth_salt FROM users WHERE id = ?`).bind(userId).first<{ auth_hash: string; auth_salt: string }>();
+  return Boolean(u && safeEqual(await sha256Hex(key, u.auth_salt), u.auth_hash));
+}
+
+function normalizeRecoveryCode(value: string) {
+  return value.toUpperCase().replace(/-/g, '');
+}
+
+async function recoveryCodeHash(userId: string, normalizedCode: string) {
+  return sha256Hex('moments-totp-recovery-v1', userId, normalizedCode);
 }
 
 async function userPayload(c: Ctx, u: UserRow) {
@@ -94,6 +114,7 @@ account.post('/auth/signup', async (c) => {
     )
     .run();
   await createSession(c, id);
+  await recordSecurityEvent(c, id, 'sign_in');
   const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<UserRow>();
   return c.json(await userPayload(c, u!));
 });
@@ -102,9 +123,85 @@ account.post('/auth/login', async (c) => {
   const b = await body<{ username: string; authKey: string }>(c);
   const u = await c.env.DB.prepare(`SELECT * FROM users WHERE username = ?`).bind(normUsername(b.username)).first<UserRow>();
   const hash = await sha256Hex(str(b.authKey, 'authKey', 128), u?.auth_salt ?? 'x');
-  if (!u || !safeEqual(hash, u.auth_hash)) fail(401, 'Wrong username or password');
-  await createSession(c, u!.id);
-  return c.json(await userPayload(c, u!));
+  if (!u || !safeEqual(hash, u.auth_hash)) {
+    if (u) await recordSecurityEvent(c, u.id, 'sign_in_failed');
+    fail(401, 'Wrong username or password');
+  }
+  const twoFactor = await c.env.DB.prepare(`SELECT 1 FROM user_totp WHERE user_id = ?`).bind(u.id).first();
+  if (twoFactor) {
+    await c.env.DB.prepare(`DELETE FROM login_challenges WHERE expires_at < ?`).bind(now() - LOGIN_CHALLENGE_MS).run();
+    const challengeToken = randomId(40);
+    const createdAt = now();
+    await c.env.DB.prepare(`INSERT INTO login_challenges (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`)
+      .bind(await sha256Hex(challengeToken), u.id, createdAt, createdAt + LOGIN_CHALLENGE_MS)
+      .run();
+    return c.json({ requiresTwoFactor: true, challengeToken });
+  }
+  await createSession(c, u.id);
+  await recordSecurityEvent(c, u.id, 'sign_in');
+  return c.json(await userPayload(c, u));
+});
+
+/** Completes password sign-in with a TOTP or one-time recovery code. */
+account.post('/auth/2fa/verify', async (c) => {
+  const b = await body<{ challengeToken: string; code: string }>(c);
+  const challengeToken = str(b.challengeToken, 'challengeToken', 128);
+  const submitted = str(b.code, 'code', 32).trim();
+  const challengeHash = await sha256Hex(challengeToken);
+  const challenge = await c.env.DB.prepare(`SELECT user_id, expires_at, consumed_at FROM login_challenges WHERE token_hash = ?`)
+    .bind(challengeHash)
+    .first<{ user_id: string; expires_at: number; consumed_at: number | null }>();
+  if (!challenge || challenge.expires_at <= now() || challenge.consumed_at !== null) fail(401, 'This sign-in challenge expired. Sign in again.');
+
+  const failures = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE user_id = ? AND type = 'two_factor_failed' AND created_at > ?`)
+    .bind(challenge.user_id, now() - TWO_FACTOR_WINDOW_MS)
+    .first<{ n: number }>();
+  if ((failures?.n ?? 0) >= TWO_FACTOR_MAX_FAILURES) fail(429, 'Too many incorrect codes. Try again in 15 minutes.');
+
+  const totp = await c.env.DB.prepare(`SELECT seed_enc FROM user_totp WHERE user_id = ?`).bind(challenge.user_id).first<{ seed_enc: string }>();
+  if (!totp) fail(401, 'Two-factor sign-in is no longer enabled. Sign in again.');
+
+  let valid = false;
+  let recoveryHash: string | null = null;
+  if (/^\d{6}$/.test(submitted)) {
+    try {
+      valid = await verifyTotpCode(await openTotpSeed(c.env, challenge.user_id, totp.seed_enc), submitted);
+    } catch {
+      valid = false;
+    }
+  } else {
+    const normalized = normalizeRecoveryCode(submitted);
+    if (RECOVERY_CODE_RE.test(normalized)) {
+      const candidate = await recoveryCodeHash(challenge.user_id, normalized);
+      const stored = await c.env.DB.prepare(`SELECT code_hash FROM totp_recovery_codes WHERE user_id = ?`).bind(challenge.user_id).all<{ code_hash: string }>();
+      for (const row of stored.results) {
+        if (safeEqual(candidate, row.code_hash)) recoveryHash = row.code_hash;
+      }
+      valid = recoveryHash !== null;
+    }
+  }
+
+  if (!valid) {
+    await recordSecurityEvent(c, challenge.user_id, 'two_factor_failed');
+    fail(401, 'That code is incorrect. Try again.');
+  }
+
+  if (recoveryHash) {
+    const consumedCode = await c.env.DB.prepare(`DELETE FROM totp_recovery_codes WHERE user_id = ? AND code_hash = ?`)
+      .bind(challenge.user_id, recoveryHash)
+      .run();
+    if (!consumedCode.meta.changes) fail(401, 'That recovery code has already been used.');
+  }
+  const consumedChallenge = await c.env.DB.prepare(`UPDATE login_challenges SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`)
+    .bind(now(), challengeHash, now())
+    .run();
+  if (!consumedChallenge.meta.changes) fail(401, 'This sign-in challenge expired. Sign in again.');
+
+  await createSession(c, challenge.user_id);
+  await recordSecurityEvent(c, challenge.user_id, 'sign_in');
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(challenge.user_id).first<UserRow>();
+  if (!u) fail(401, 'Account not found');
+  return c.json(await userPayload(c, u));
 });
 
 /** Current session, or null. Never 401s, so signed-out visitors don't see console errors. */
@@ -133,14 +230,108 @@ account.get('/me', async (c) => {
   return c.json(await userPayload(c, u!));
 });
 
+account.post('/me/verify-password', async (c) => {
+  const b = await body<{ authKey: string }>(c);
+  if (!(await verifyPasswordKey(c, c.get('userId'), b.authKey))) fail(401, 'Current password is wrong');
+  return c.json({ ok: true });
+});
+
+account.get('/me/secure-key', async (c) => {
+  const row = await c.env.DB.prepare(`SELECT wrapped_secure_key FROM user_secure_keys WHERE user_id = ?`)
+    .bind(c.get('userId'))
+    .first<{ wrapped_secure_key: string }>();
+  return c.json({ wrappedSecureKey: row?.wrapped_secure_key ?? null });
+});
+
+account.post('/me/secure-key', async (c) => {
+  const userId = c.get('userId');
+  const b = await body<{ wrappedSecureKey: string; authKey: string }>(c);
+  if (!(await verifyPasswordKey(c, userId, b.authKey))) fail(401, 'Current password is wrong');
+  const wrappedSecureKey = str(b.wrappedSecureKey, 'wrappedSecureKey', 256);
+  const createdAt = now();
+  const inserted = await c.env.DB.prepare(`INSERT OR IGNORE INTO user_secure_keys (user_id, wrapped_secure_key, created_at, updated_at) VALUES (?, ?, ?, ?)`)
+    .bind(userId, wrappedSecureKey, createdAt, createdAt)
+    .run();
+  if (inserted.meta.changes) await recordSecurityEvent(c, userId, 'secure_key_created');
+  const stored = await c.env.DB.prepare(`SELECT wrapped_secure_key FROM user_secure_keys WHERE user_id = ?`)
+    .bind(userId)
+    .first<{ wrapped_secure_key: string }>();
+  if (!stored) fail(500, 'Secure Vault setup failed');
+  return c.json({ wrappedSecureKey: stored.wrapped_secure_key });
+});
+
+account.get('/me/security', async (c) => {
+  const userId = c.get('userId');
+  const [totp, recovery] = await Promise.all([
+    c.env.DB.prepare(`SELECT enabled_at FROM user_totp WHERE user_id = ?`).bind(userId).first<{ enabled_at: number }>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n FROM totp_recovery_codes WHERE user_id = ?`).bind(userId).first<{ n: number }>(),
+  ]);
+  return c.json({ twoFactorEnabled: Boolean(totp), twoFactorEnabledAt: totp?.enabled_at ?? null, recoveryCodesRemaining: recovery?.n ?? 0 });
+});
+
+account.get('/me/security/events', async (c) => {
+  const events = await c.env.DB.prepare(`SELECT type, created_at, user_agent_short FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
+    .bind(c.get('userId'))
+    .all<{ type: string; created_at: number; user_agent_short: string | null }>();
+  return c.json({ events: events.results.map((event) => ({ type: event.type, createdAt: event.created_at, device: event.user_agent_short })) });
+});
+
+account.post('/me/totp/enable', async (c) => {
+  const userId = c.get('userId');
+  const b = await body<{ authKey: string; seed: string; code: string; recoveryCodeHashes: string[] }>(c);
+  if (!(await verifyPasswordKey(c, userId, b.authKey))) fail(401, 'Current password is wrong');
+  const seed = str(b.seed, 'seed', 64).toUpperCase().replace(/=+$/, '');
+  const code = str(b.code, 'code', 6);
+  if (!/^[A-Z2-7]{16,64}$/.test(seed) || !/^\d{6}$/.test(code)) fail(400, 'Invalid two-factor setup');
+  if (!Array.isArray(b.recoveryCodeHashes) || b.recoveryCodeHashes.length !== 10 || b.recoveryCodeHashes.some((hash) => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) || new Set(b.recoveryCodeHashes).size !== 10) {
+    fail(400, 'Generate exactly 10 unique recovery codes');
+  }
+  if (!(await verifyTotpCode(seed, code))) fail(400, 'That authenticator code is incorrect');
+  if (await c.env.DB.prepare(`SELECT 1 FROM user_totp WHERE user_id = ?`).bind(userId).first()) fail(409, 'Two-factor sign-in is already enabled');
+
+  const enabledAt = now();
+  const statements = [
+    c.env.DB.prepare(`INSERT INTO user_totp (user_id, seed_enc, enabled_at) VALUES (?, ?, ?)`).bind(userId, await sealTotpSeed(c.env, userId, seed), enabledAt),
+    ...b.recoveryCodeHashes.map((hash) => c.env.DB.prepare(`INSERT INTO totp_recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?)`).bind(userId, hash, enabledAt)),
+  ];
+  await c.env.DB.batch(statements);
+  await recordSecurityEvent(c, userId, 'two_factor_enabled');
+  return c.json({ ok: true });
+});
+
+account.post('/me/totp/disable', async (c) => {
+  const userId = c.get('userId');
+  const b = await body<{ authKey: string; code: string }>(c);
+  if (!(await verifyPasswordKey(c, userId, b.authKey))) fail(401, 'Current password is wrong');
+  const totp = await c.env.DB.prepare(`SELECT seed_enc FROM user_totp WHERE user_id = ?`).bind(userId).first<{ seed_enc: string }>();
+  if (!totp) fail(409, 'Two-factor sign-in is not enabled');
+  const code = str(b.code, 'code', 6);
+  let valid = false;
+  try {
+    valid = await verifyTotpCode(await openTotpSeed(c.env, userId, totp.seed_enc), code);
+  } catch {
+    valid = false;
+  }
+  if (!valid) fail(401, 'That authenticator code is incorrect');
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM totp_recovery_codes WHERE user_id = ?`).bind(userId),
+    c.env.DB.prepare(`DELETE FROM user_totp WHERE user_id = ?`).bind(userId),
+  ]);
+  await recordSecurityEvent(c, userId, 'two_factor_disabled');
+  return c.json({ ok: true });
+});
+
 /** Re-wraps the vault key under a new password. Files never need re-encrypting. */
 account.post('/me/password', async (c) => {
-  const b = await body<{ authKey: string; newAuthKey: string; newKdfSalt: string; newKdfIterations: number; newWrappedVaultKey: string }>(c);
+  const b = await body<{ authKey: string; newAuthKey: string; newKdfSalt: string; newKdfIterations: number; newWrappedVaultKey: string; newWrappedSecureKey?: string }>(c);
   const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(c.get('userId')).first<UserRow>();
   if (!u || !safeEqual(await sha256Hex(str(b.authKey, 'authKey', 128), u.auth_salt), u.auth_hash)) fail(401, 'Current password is wrong');
   if (!Number.isInteger(b.newKdfIterations) || b.newKdfIterations < MIN_ITERATIONS) fail(400, 'Weak key derivation');
+  const secureKey = await c.env.DB.prepare(`SELECT 1 FROM user_secure_keys WHERE user_id = ?`).bind(u.id).first();
+  if (secureKey && !b.newWrappedSecureKey) fail(400, 'Re-wrapping the Secure Vault key is required');
+  if (b.newWrappedSecureKey !== undefined) str(b.newWrappedSecureKey, 'newWrappedSecureKey', 256);
   const authSalt = randomId(24);
-  await c.env.DB.batch([
+  const statements = [
     c.env.DB.prepare(`UPDATE users SET kdf_salt = ?, kdf_iterations = ?, auth_hash = ?, auth_salt = ?, wrapped_vault_key = ? WHERE id = ?`).bind(
       str(b.newKdfSalt, 'salt', 64),
       b.newKdfIterations,
@@ -151,7 +342,13 @@ account.post('/me/password', async (c) => {
     ),
     // Other devices must sign in again with the new password.
     c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(u!.id),
-  ]);
+  ];
+  if (secureKey && b.newWrappedSecureKey) {
+    statements.push(c.env.DB.prepare(`UPDATE user_secure_keys SET wrapped_secure_key = ?, updated_at = ? WHERE user_id = ?`)
+      .bind(b.newWrappedSecureKey, now(), u.id));
+  }
+  await c.env.DB.batch(statements);
+  await recordSecurityEvent(c, u.id, 'password_changed');
   await createSession(c, u!.id);
   return c.json({ ok: true });
 });

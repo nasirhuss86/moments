@@ -4,6 +4,7 @@ export type Filter = 'all' | 'recent' | 'favorites' | 'videos' | 'screenshots' |
 
 export type GalleryLayout = 'mosaic' | 'timeline' | 'studio';
 export type ThemePref = 'light' | 'dark' | 'system';
+export type SecureVaultAutoLock = '1' | '5' | '15' | '60' | 'leave';
 
 /** User preferences, stored on the account and cached locally. */
 export interface Preferences {
@@ -11,6 +12,9 @@ export interface Preferences {
     theme: ThemePref;
     galleryLayout: GalleryLayout;
     developerOptions?: boolean;
+  };
+  security: {
+    secureVaultAutoLock: SecureVaultAutoLock;
   };
 }
 

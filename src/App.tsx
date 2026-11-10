@@ -7,6 +7,7 @@ import Photos from './pages/Photos';
 import { PageSkeleton } from './components/ui/Skeletons';
 import { usePreferences } from './stores/preferences';
 import { useSession } from './stores/session';
+import { useSecureVaultAutoLock } from './hooks/useSecureVaultAutoLock';
 
 const Albums = lazy(() => import('./pages/Albums'));
 const AlbumDetail = lazy(() => import('./pages/AlbumDetail'));
@@ -22,6 +23,7 @@ const Duplicates = lazy(() => import('./pages/Duplicates'));
 const Processing = lazy(() => import('./pages/Processing'));
 const Automations = lazy(() => import('./pages/Automations'));
 const Admin = lazy(() => import('./pages/Admin'));
+const SecureVault = lazy(() => import('./pages/SecureVault'));
 const Auth = lazy(() => import('./pages/Auth'));
 const SharePublic = lazy(() => import('./pages/SharePublic'));
 const Invite = lazy(() => import('./pages/Invite'));
@@ -46,6 +48,7 @@ const router = createBrowserRouter([
       { path: 'library', element: page(<Library />) },
       { path: 'trash', element: page(<Trash />) },
       { path: 'settings', element: page(<Settings />) },
+      { path: 'vault', element: page(<SecureVault />) },
       { path: 'sharing', element: page(<Sharing />) },
       { path: 'map', element: page(<MapPage />) },
       { path: 'duplicates', element: page(<Duplicates />) },
@@ -60,6 +63,7 @@ const router = createBrowserRouter([
 export default function App() {
   useThemeSync();
   useAutoHideScrollbars();
+  useSecureVaultAutoLock();
   const status = useSession((s) => s.status);
   const accountId = useSession((s) => s.account?.id);
 

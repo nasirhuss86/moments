@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AtSign, Check, Eye, EyeOff, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
 import { useSession } from '../stores/session';
@@ -21,6 +21,7 @@ const STRENGTH = ['Too weak', 'Weak', 'Okay', 'Good', 'Strong'];
 export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const status = useSession((s) => s.status);
   const login = useSession((s) => s.login);
+  const verifyLogin = useSession((s) => s.verifyLogin);
   const signup = useSession((s) => s.signup);
   const navigate = useNavigate();
   const location = useLocation();
@@ -33,6 +34,9 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const pendingEncKey = useRef<CryptoKey | null>(null);
 
   const isSignup = mode === 'signup';
   const clean = username.trim().toLowerCase();
@@ -68,9 +72,25 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
     }
     setBusy(true);
     try {
-      if (isSignup) await signup(clean, password);
-      else await login(clean, password);
-      navigate(next, { replace: true });
+      if (twoFactorChallenge) {
+        if (!pendingEncKey.current) throw new Error('Your sign-in expired. Start again.');
+        await verifyLogin(twoFactorChallenge, pendingEncKey.current, twoFactorCode.trim());
+        pendingEncKey.current = null;
+        navigate(next, { replace: true });
+      } else if (isSignup) {
+        await signup(clean, password);
+        navigate(next, { replace: true });
+      } else {
+        const result = await login(clean, password);
+        if (result) {
+          pendingEncKey.current = result.encKey;
+          setTwoFactorChallenge(result.challengeToken);
+          setTwoFactorCode('');
+          setPassword('');
+        } else {
+          navigate(next, { replace: true });
+        }
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -86,10 +106,11 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
         <Logo stacked center />
         <h1 className="mt-7 text-center text-[26px] font-extrabold tracking-[-0.03em] text-fg">{isSignup ? 'Create your account' : 'Welcome back'}</h1>
         <p className="mt-1.5 text-center text-[14px] text-muted">
-          {isSignup ? 'Your photos are encrypted on your device. Only you hold the key.' : 'Sign in to unlock your encrypted library.'}
+          {isSignup ? 'Your photos are encrypted on your device. Only you hold the key.' : twoFactorChallenge ? 'Enter a code from your authenticator app or use a recovery code.' : 'Sign in to unlock your encrypted library.'}
         </p>
 
         <form onSubmit={(e) => void submit(e)} className="mt-7 flex flex-col gap-4">
+          {!twoFactorChallenge ? <>
           <Field label="Username">
             <div className="relative">
               <AtSign size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-subtle" aria-hidden />
@@ -167,6 +188,32 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
               </label>
             </>
           )}
+          </> : <>
+            <Field label="Authenticator or recovery code">
+              <input
+                className="input text-center font-mono text-[17px] tracking-[0.12em]"
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                autoFocus
+                maxLength={32}
+                required
+              />
+            </Field>
+            <button
+              type="button"
+              className="self-start text-[13px] font-semibold text-primary hover:underline"
+              onClick={() => {
+                setTwoFactorChallenge(null);
+                setTwoFactorCode('');
+                setError(null);
+                pendingEncKey.current = null;
+              }}
+            >
+              Back to password sign-in
+            </button>
+          </>}
 
           {error && (
             <p role="alert" className="text-[13.5px] font-medium text-danger">
@@ -174,11 +221,13 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
             </p>
           )}
 
-          <Button type="submit" variant="primary" size="lg" disabled={busy} className="mt-1 w-full">
+          <Button type="submit" variant="primary" size="lg" disabled={busy || (Boolean(twoFactorChallenge) && !twoFactorCode.trim())} className="mt-1 w-full">
             {busy ? (
               <>
                 <Loader2 size={18} className="animate-spin" /> {isSignup ? 'Creating your keys…' : 'Unlocking…'}
               </>
+            ) : twoFactorChallenge ? (
+              'Verify code'
             ) : isSignup ? (
               'Create account'
             ) : (
