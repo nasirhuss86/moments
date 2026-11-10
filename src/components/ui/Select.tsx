@@ -113,9 +113,9 @@ export function Select<T extends string>({ label, value, options, onChange, clas
         onClose={() => closeOptions()}
         align="start"
         width={menuWidth}
-        className="select-popover-menu max-h-[min(19rem,60dvh)] max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto border border-line shadow-[0_18px_48px_-26px_rgb(0_0_0/0.65)]"
+        className="select-popover-menu max-h-[min(19rem,60dvh)] max-w-[calc(100vw-1rem)] overflow-hidden border border-line shadow-[0_18px_48px_-26px_rgb(0_0_0/0.65)]"
       >
-        <div id={`${id}-options`} role="listbox" aria-label={label} className="flex min-w-0 flex-col gap-0.5 overflow-x-hidden">
+        <div id={`${id}-options`} role="listbox" aria-label={label} className="flex min-w-0 flex-col gap-0.5 overflow-x-hidden" style={{ maxHeight: `min(18.25rem, calc(60dvh - 0.75rem))`, overflowY: 'auto', overflowX: 'hidden', overscrollBehaviorY: 'contain' }}>
           {options.map((option, index) => {
             const isSelected = option.value === value;
             const OptionIcon = option.icon;
@@ -131,7 +131,7 @@ export function Select<T extends string>({ label, value, options, onChange, clas
                 onMouseEnter={() => setActiveIndex(index)}
                 onKeyDown={(event) => onOptionKeyDown(event, index)}
                 className={cn(
-                  'flex min-h-10 min-w-0 w-full items-center gap-2.5 overflow-hidden rounded-[11px] px-3 text-left text-[13.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+                  'flex min-h-10 min-w-0 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-[11px] px-3 text-left text-[13.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
                   isSelected ? 'bg-primary-soft text-primary-soft-fg font-semibold' : 'text-fg hover:bg-fg/[0.055]',
                 )}
               >
