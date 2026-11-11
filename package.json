@@ -14,6 +14,9 @@
     "test:api:secrets": "node worker/src/secrets.integration.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
+    "landing:gif": "node scripts/landing-gif.mjs",
+    "landing:icons": "node scripts/landing-icons.mjs",
+    "landing:lens": "node scripts/landing-lens.mjs",
     "dev:automation": "node automation-runner/runner.mjs",
     "deploy": "npm run build && wrangler d1 migrations apply moments --remote && wrangler deploy",
     "test:api": "wrangler dev --env test --port 8788"

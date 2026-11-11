@@ -1,0 +1,6 @@
+Brand logos from Reicon (https://reicon.dev, https://github.com/dqev/reicon), data/brands.json.
+Reicon is MIT licensed, Copyright (c) 2025 Dev Chauhan.
+
+The logos themselves are trademarks of their owners. They're shown only to say which
+sites a pasted link can come from (Moments downloads links with yt-dlp); this does not
+imply any partnership or endorsement.
