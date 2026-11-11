@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, LockKeyhole, Sparkles } from 'lucide-react';
 import { useSession } from '../../stores/session';
 import { useLibrary } from '../../stores/library';
@@ -20,7 +20,9 @@ export function Sidebar() {
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col bg-sidebar px-4 pb-5 pt-8 lg:flex">
-      <Logo stacked className="px-3" />
+      <Link to="/" aria-label="Moments landing page" className="block w-fit">
+        <Logo stacked className="px-3" />
+      </Link>
 
       <nav aria-label="Main" className="mt-8 flex flex-col gap-0.5 [@media(min-height:900px)]:mt-10 [@media(min-height:900px)]:gap-1">
         {SIDEBAR_NAV.map(({ to, label, icon: Icon, end }) => (
