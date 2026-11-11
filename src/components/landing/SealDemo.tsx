@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as RPointerEvent } from 'react';
-import { ArrowRight, Check, Copy, Eye, ImagePlus, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, Copy, Eye, ImagePlus, Lock, ShieldCheck } from '../ui/icons';
 import { loadLensItems } from './lensMedia';
 import { prefersReducedMotion } from './scroll';
 import { PHOTO_EVENT, formatBytes, loadImageData, openImage, openText, paint, sealFileBytes, sealImageData, sealText, toB64, toHex, type SealedImage } from './sealCore';

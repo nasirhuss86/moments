@@ -1,4 +1,4 @@
-import { Grid3x3, LayoutDashboard, LayoutGrid } from 'lucide-react';
+import { Grid3x3, LayoutDashboard, LayoutGrid } from '../../ui/icons';
 import type { GalleryLayout } from '../../../types';
 import type { GalleryLayoutDefinition } from './types';
 import { MasonryGallery } from './MasonryGallery';

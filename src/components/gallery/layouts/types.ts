@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import type { AppIcon } from '../../ui/icons';
 import type { GalleryLayout, Photo } from '../../../types';
 import { dayKey, monthKey } from '../../../utils/format';
 
@@ -62,7 +62,7 @@ export interface GalleryLayoutDefinition {
   id: GalleryLayout;
   name: string;
   description: string;
-  icon: LucideIcon;
+  icon: AppIcon;
   /** How the timeline is grouped when a page doesn't ask for something specific. */
   timeline: Granularity;
   /** False for layouts that are always one continuous feed (no date breaks). */

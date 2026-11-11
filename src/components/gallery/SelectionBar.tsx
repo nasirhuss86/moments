@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCheck, Download, FolderPlus, Heart, HeartOff, Share2, Trash2, X, type LucideIcon } from 'lucide-react';
+import { CheckCheck, Download, FolderPlus, Heart, HeartOff, Share2, Trash2, X, type AppIcon } from '../ui/icons';
 import { useUi } from '../../stores/ui';
 import { useLibrary } from '../../stores/library';
 import { usePhotoActions } from '../../hooks/usePhotoActions';
@@ -9,7 +9,7 @@ import { cn, pluralize } from '../../utils/format';
 
 export interface ExtraAction {
   label: string;
-  icon: LucideIcon;
+  icon: AppIcon;
   onSelect: (ids: string[]) => void;
   danger?: boolean;
 }
@@ -52,7 +52,7 @@ export function SelectionBar({ allIds, extra }: { allIds: string[]; extra?: Extr
   const none = ids.length === 0;
   const allSelected = allIds.length > 0 && allIds.every((id) => selection.has(id));
 
-  const btns: { label: string; icon: LucideIcon; run: () => void; danger?: boolean }[] = [
+  const btns: { label: string; icon: AppIcon; run: () => void; danger?: boolean }[] = [
     {
       label: allFav ? 'Unfavorite' : 'Favorite',
       icon: allFav ? HeartOff : Heart,
@@ -116,7 +116,7 @@ function ActionBtn({
   disabled,
 }: {
   label: string;
-  icon: LucideIcon;
+  icon: AppIcon;
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;

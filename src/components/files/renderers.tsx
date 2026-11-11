@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { unzipSync, strFromU8 } from 'fflate';
-import { FileArchive, Folder, Presentation } from 'lucide-react';
+import { FileArchive, Folder, Presentation } from '../ui/icons';
 import { cn, formatBytes } from '../../utils/format';
 import { isHeic, isRaw, isTiff, toDisplayable } from '../../services/convert';
 import { CustomVideoPlayer } from '../ui/CustomVideoPlayer';

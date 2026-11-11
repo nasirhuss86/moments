@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookImage, LogOut, MoreHorizontal, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { BookImage, LogOut, MoreHorizontal, Pencil, Plus, Trash2, Users } from '../components/ui/icons';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';
 import type { Album, Photo } from '../types';

@@ -9,7 +9,7 @@ import {
   VolumeX, 
   Repeat, 
   Music,
-} from 'lucide-react';
+} from './icons';
 import { cn } from '../../utils/format';
 
 export interface CustomAudioPlayerProps {

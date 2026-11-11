@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Clock3 } from 'lucide-react';
+import { Clock3 } from '../components/ui/icons';
 import { applyFilter, RECENT_DAYS, useActivePhotos } from '../hooks/usePhotos';
 import { pluralize } from '../utils/format';
 import { LayoutSwitcher, PageHeader } from '../components/layout/PageHeader';

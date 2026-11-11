@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Loader2, Link2Off, Users } from 'lucide-react';
+import { Loader2, Link2Off, Users } from '../components/ui/icons';
 import { get, post } from '../services/api';
 import { decryptJson, fromB64u, importAes, keystore, wrapRaw } from '../services/vault';
 import { useSession } from '../stores/session';

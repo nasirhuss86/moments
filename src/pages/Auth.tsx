@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { AtSign, Check, Eye, EyeOff, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
+import { AtSign, Check, Eye, EyeOff, Loader2, Lock, ShieldCheck, X } from '../components/ui/icons';
 import { useSession } from '../stores/session';
 import { Logo } from '../components/ui/Logo';
 import { Button } from '../components/ui/Button';

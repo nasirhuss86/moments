@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Send, Trash2 } from 'lucide-react';
+import { Send, Trash2 } from '../ui/icons';
 import { del, get, post } from '../../services/api';
 import { keyring } from '../../services/keyring';
 import { decryptJson, encryptJson } from '../../services/vault';

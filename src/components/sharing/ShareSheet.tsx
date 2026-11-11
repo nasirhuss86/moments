@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, KeyRound, Link2 } from 'lucide-react';
+import { Download, KeyRound, Link2 } from '../ui/icons';
 import { useUi } from '../../stores/ui';
 import { useLibrary } from '../../stores/library';
 import { createShare } from '../../services/share';

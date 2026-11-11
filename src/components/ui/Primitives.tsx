@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
-import { Check } from 'lucide-react';
+import type { AppIcon } from './icons';
+import { Check } from './icons';
 import { cn } from '../../utils/format';
 
 const AVATAR_HUES = [250, 280, 320, 200, 165, 20, 35];
@@ -52,7 +52,7 @@ export function EmptyState({
   action,
   className,
 }: {
-  icon: LucideIcon;
+  icon: AppIcon;
   title: string;
   description?: ReactNode;
   action?: ReactNode;
@@ -73,7 +73,7 @@ export function EmptyState({
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
-  icon?: LucideIcon;
+  icon?: AppIcon;
 }
 
 /** Glass segmented control with a sliding lens. */

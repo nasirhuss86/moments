@@ -1,4 +1,4 @@
-import { KeyRound, Laptop, Search, ShieldCheck } from 'lucide-react';
+import { KeyRound, Laptop, Search, ShieldCheck } from '../ui/icons';
 import { Sheet } from '../ui/Sheet';
 import { Button } from '../ui/Button';
 

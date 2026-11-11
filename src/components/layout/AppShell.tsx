@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Plus } from '../ui/icons';
 import { useUi } from '../../stores/ui';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { ScrollRootContext } from '../../hooks/useScrollRoot';

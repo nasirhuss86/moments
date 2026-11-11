@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from 'lucide-react';
+import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
 import { SecurityControls } from '../components/SecurityControls';
 import { cn } from '../utils/format';

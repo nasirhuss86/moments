@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, X } from '../ui/icons';
 import { useUi } from '../../stores/ui';
 import { loadVariant } from '../../services/media';
 import { useScrollLock } from '../../hooks/usePresence';

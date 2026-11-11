@@ -3,13 +3,12 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Database,
   HardDrive,
   KeyRound,
   Loader2,
-  Lock,
-  LogOut,
   Pencil,
   Plus,
   RefreshCw,
@@ -18,15 +17,15 @@ import {
   Trash2,
   Users,
   Wrench,
-} from 'lucide-react';
-import { del, get, patch, post, put } from '../services/api';
+} from '../components/ui/icons';
+import { ApiError, del, get, patch, post, put } from '../services/api';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
 import { cn, formatBytes, formatDate, pluralize } from '../utils/format';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Dialogs';
-import { Avatar, EmptyState, SectionTitle } from '../components/ui/Primitives';
+import { Avatar, SectionTitle } from '../components/ui/Primitives';
 import { Sheet } from '../components/ui/Sheet';
 
 interface Overview {
@@ -70,6 +69,16 @@ interface AdminUser {
   items: number;
   bytes: number;
   lastSeen: number | null;
+  storageUnits: Array<{
+    identifier: string;
+    accountLabel: string | null;
+    provider: string;
+    shardNumber: number;
+    fileCount: number;
+    bytes: number;
+    sealed: boolean;
+    createdAt: number;
+  }>;
 }
 
 const iso = (t: number) => new Date(t).toISOString();
@@ -250,165 +259,6 @@ function RemoveSheet({ account, onClose, onDone }: { account: StorageAccount | n
 }
 
 
-function AdminLoginView({ onLoginSuccess }: { onLoginSuccess: (username: string) => void }) {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await post<{ ok: boolean; username: string }>('/admin/auth/login', {
-        username: username.trim(),
-        password,
-      });
-      onLoginSuccess(res.username);
-    } catch (err) {
-      setError((err as Error).message || 'Invalid admin username or password');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="flex min-h-[70vh] items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-[28px] bg-surface/95 dark:bg-[#161622]/95 p-7 backdrop-blur-2xl border border-[var(--border)] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.35)] flex flex-col gap-5 select-none">
-        
-        <div className="flex flex-col items-center text-center gap-2">
-          <div className="size-14 rounded-2xl bg-gradient-to-tr from-primary to-violet-600 text-white flex items-center justify-center shadow-lg shadow-primary/30">
-            <Lock size={26} />
-          </div>
-          <h2 className="text-xl font-bold tracking-tight text-fg mt-1">Moments Admin Portal</h2>
-          <p className="text-xs text-muted max-w-xs">
-            Restricted access. Please enter your administrator credentials to proceed.
-          </p>
-        </div>
-
-        {error && (
-          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 font-medium">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
-            Admin Username
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              autoFocus
-              className="h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
-            Admin Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </label>
-
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={loading}
-            className="w-full h-11 mt-1 font-semibold"
-          >
-            {loading ? <Loader2 size={16} className="animate-spin" /> : 'Sign In as Administrator'}
-          </Button>
-        </form>
-
-        <p className="text-[11px] text-center text-muted">
-          Default initial credentials: <code className="font-mono text-fg">admin</code> / <code className="font-mono text-fg">admin</code>
-        </p>
-
-      </div>
-    </div>
-  );
-}
-
-function ChangeCredentialsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const toast = useUi((s) => s.toast);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newUsername, setNewUsername] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentPassword || !newUsername || !newPassword) return;
-    setSubmitting(true);
-    try {
-      await post('/admin/auth/credentials', {
-        currentPassword,
-        newUsername: newUsername.trim(),
-        newPassword,
-      });
-      toast('Admin credentials updated successfully');
-      setCurrentPassword('');
-      setNewUsername('');
-      setNewPassword('');
-      onClose();
-    } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Sheet open={open} onClose={onClose} title="Change Admin Credentials" size="sm">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 py-2">
-        <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
-          Current Password
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-            className="h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg"
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
-          New Admin Username
-          <input
-            type="text"
-            value={newUsername}
-            onChange={(e) => setNewUsername(e.target.value)}
-            required
-            className="h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg"
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-xs font-semibold text-fg">
-          New Admin Password
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-            className="h-10 px-3 rounded-xl bg-black/4 dark:bg-white/5 border border-[var(--border)] text-xs text-fg"
-          />
-        </label>
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="ghost" type="button" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={submitting}>
-            {submitting ? 'Saving…' : 'Update Credentials'}
-          </Button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
 export default function Admin() {
   const me = useSession((s) => s.account);
   const toast = useUi((s) => s.toast);
@@ -422,54 +272,35 @@ export default function Admin() {
   const [maint, setMaint] = useState<string | null>(null);
   const [settings, setSettings] = useState({ minCopies: 1, maxFilesPerItem: 9000, maxGb: 900 });
   const stopRef = useRef(false);
-  const [adminAuth, setAdminAuth] = useState<{ checked: boolean; authenticated: boolean; username?: string }>({
-    checked: false,
-    authenticated: false,
-  });
-  const [changeCredsOpen, setChangeCredsOpen] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
 
   const load = useCallback(async () => {
+    if (!me?.isAdmin) return;
     try {
       const [o, a, u] = await Promise.all([get<Overview>('/admin/overview'), get<{ accounts: StorageAccount[] }>('/admin/accounts'), get<{ users: AdminUser[] }>('/admin/users')]);
+      setAccessDenied(false);
       setOverview(o);
       setAccounts(a.accounts);
       setUsers(u.users);
       setSettings((s) => (s.minCopies === 1 && s.maxFilesPerItem === 9000 ? { minCopies: o.settings.minCopies, maxFilesPerItem: o.settings.maxFilesPerItem, maxGb: Math.round(o.settings.maxBytesPerItem / 1e9) } : s));
     } catch (e) {
-      if ((e as Error).message?.includes('Admin authentication required')) {
-        setAdminAuth({ checked: true, authenticated: false });
-      } else {
-        toast((e as Error).message);
+      if (e instanceof ApiError && e.status === 403) {
+        setAccessDenied(true);
+        return;
       }
+      toast((e as Error).message);
     }
-  }, [toast]);
+  }, [me?.isAdmin, toast]);
 
   useEffect(() => {
-    get<{ authenticated: boolean; username?: string }>('/admin/auth/check')
-      .then((res) => {
-        setAdminAuth({ checked: true, authenticated: Boolean(res.authenticated), username: res.username });
-        if (res.authenticated) void load();
-      })
-      .catch(() => {
-        setAdminAuth({ checked: true, authenticated: false });
-      });
-  }, [load]);
+    if (me?.isAdmin) void load();
+  }, [load, me?.isAdmin]);
 
   useEffect(() => {
-    if (!adminAuth.authenticated) return;
+    if (!me?.isAdmin || accessDenied) return;
     const t = window.setInterval(() => void load(), 15_000);
     return () => window.clearInterval(t);
-  }, [load, adminAuth.authenticated]);
-
-  const handleAdminLogout = async () => {
-    try {
-      await post('/admin/auth/logout');
-      setAdminAuth({ checked: true, authenticated: false });
-      toast('Signed out of admin dashboard');
-    } catch (err) {
-      toast((err as Error).message);
-    }
-  };
+  }, [load, me?.isAdmin, accessDenied]);
 
   useEffect(
     () => () => {
@@ -477,18 +308,6 @@ export default function Admin() {
     },
     [],
   );
-
-  if (!adminAuth.checked) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 size={24} className="animate-spin text-muted" />
-      </div>
-    );
-  }
-
-  if (!adminAuth.authenticated) {
-    return <AdminLoginView onLoginSuccess={(u) => { setAdminAuth({ checked: true, authenticated: true, username: u }); void load(); }} />;
-  }
 
   /** Runs maintenance steps until everything is in sync (or the page is left). */
   const runMaintenance = async () => {
@@ -569,25 +388,9 @@ export default function Admin() {
       <PageHeader
         className="pt-4 lg:pt-3"
         title="Admin"
-        subtitle={`System management · Logged in as ${adminAuth.username || 'admin'}`}
+        subtitle="System storage, replication health, and account storage assignments."
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="glass"
-              icon={KeyRound}
-              className="h-9 px-3 text-[13px] lg:h-10 lg:text-sm"
-              onClick={() => setChangeCredsOpen(true)}
-            >
-              Credentials
-            </Button>
-            <Button
-              variant="ghost"
-              icon={LogOut}
-              className="h-9 px-3 text-[13px] lg:h-10 lg:text-sm text-red-500 hover:bg-red-500/10"
-              onClick={handleAdminLogout}
-            >
-              Sign Out
-            </Button>
+          me?.isAdmin && !accessDenied ? (
             <Button
               variant="primary"
               icon={Plus}
@@ -596,11 +399,21 @@ export default function Admin() {
             >
               Add storage
             </Button>
-          </div>
+          ) : undefined
         }
       />
 
-      {!overview ? (
+      {!me?.isAdmin || accessDenied ? (
+        <section className="mt-8 rounded-[24px] bg-surface p-6 shadow-[0_0_0_1px_var(--border)] sm:p-8" role="status">
+          <span className="flex size-11 items-center justify-center rounded-2xl bg-danger/10 text-danger">
+            <ShieldAlert size={21} />
+          </span>
+          <h2 className="mt-4 text-lg font-bold text-fg">Administrator access required</h2>
+          <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-muted">
+            This dashboard uses your Moments account. An existing administrator must grant administrator access to this account.
+          </p>
+        </section>
+      ) : !overview ? (
         <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="skeleton h-36 rounded-[20px]" />
@@ -785,48 +598,81 @@ export default function Admin() {
             <SectionTitle className="flex items-center gap-2">
               <Users size={16} className="text-primary" /> Users
             </SectionTitle>
-            <ul className="mt-3 flex flex-col">
-              {users.map((u) => (
-                <li key={u.id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors hover:bg-fg/[0.035]">
-                  <Avatar name={u.username} size={38} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 truncate text-[14.5px] font-semibold text-fg">
-                      @{u.username}
-                      {u.isAdmin && <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-bold uppercase text-primary-soft-fg">Admin</span>}
-                      {me && u.id === me.id && <span className="font-medium text-muted">(you)</span>}
-                    </p>
-                    <p className="truncate text-[12.5px] text-muted">
-                      {pluralize(u.items, 'file')} · {formatBytes(u.bytes)} · joined {formatDate(iso(u.createdAt))}
-                      {u.lastSeen ? ` · last sign-in ${formatDate(iso(u.lastSeen))}` : ''}
-                    </p>
-                  </div>
-                  {(!me || u.id !== me.id) && (
-                    <>
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          void patch(`/admin/users/${u.id}`, { isAdmin: !u.isAdmin })
-                            .then(load)
-                            .catch((e) => toast((e as Error).message))
-                        }
-                      >
-                        {u.isAdmin ? 'Remove admin' : 'Make admin'}
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="hidden sm:inline-flex"
-                        onClick={() =>
-                          void post(`/admin/users/${u.id}/signout`)
-                            .then(() => toast(`@${u.username} was signed out everywhere`))
-                            .catch((e) => toast((e as Error).message))
-                        }
-                      >
-                        Sign out
-                      </Button>
-                    </>
-                  )}
-                </li>
-              ))}
+            <ul className="mt-3 flex flex-col gap-2">
+              {users.map((u) => {
+                const storageUnits = u.storageUnits ?? [];
+                return (
+                  <li key={u.id} className="rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--border)] sm:p-4">
+                    <div className="flex items-start gap-3">
+                      <Avatar name={u.username} size={38} />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-fg">
+                          <span className="truncate">@{u.username}</span>
+                          {u.isAdmin && <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-bold uppercase text-primary-soft-fg">Admin</span>}
+                          {me && u.id === me.id && <span className="font-medium text-muted">(you)</span>}
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] text-muted">
+                          {pluralize(u.items, 'file')} | {formatBytes(u.bytes)} | joined {formatDate(iso(u.createdAt))}
+                          {u.lastSeen ? ' | last sign-in ' + formatDate(iso(u.lastSeen)) : ''}
+                        </p>
+                        <p className="mt-1 break-all text-[11.5px] text-subtle">
+                          User ID <code className="font-mono text-muted">{u.id}</code>
+                        </p>
+                      </div>
+                      {(!me || u.id !== me.id) && (
+                        <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void patch('/admin/users/' + u.id, { isAdmin: !u.isAdmin })
+                                .then(load)
+                                .catch((e) => toast((e as Error).message))
+                            }
+                          >
+                            {u.isAdmin ? 'Remove admin' : 'Make admin'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="hidden sm:inline-flex"
+                            onClick={() =>
+                              void post('/admin/users/' + u.id + '/signout')
+                                .then(() => toast('@' + u.username + ' was signed out everywhere'))
+                                .catch((e) => toast((e as Error).message))
+                            }
+                          >
+                            Sign out
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+
+                    <details className="group mt-3 border-t border-[var(--border)] pt-2">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-[12.5px] font-semibold text-muted [&::-webkit-details-marker]:hidden">
+                        <span>Storage IDs</span>
+                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] tabular-nums text-fg">{storageUnits.length}</span>
+                        <ChevronDown size={15} className="ml-auto transition-transform group-open:rotate-180" />
+                      </summary>
+                      {storageUnits.length === 0 ? (
+                        <p className="px-1 pb-1 pt-2 text-[12.5px] text-muted">A storage ID is assigned when this user uploads their first file.</p>
+                      ) : (
+                        <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {storageUnits.map((unit) => (
+                            <li key={unit.identifier} className="min-w-0 rounded-xl bg-surface-2 p-3">
+                              <code className="block break-all font-mono text-[12px] font-semibold text-fg">{unit.identifier}</code>
+                              <p className="mt-1 break-words text-[11.5px] text-muted">
+                                {unit.accountLabel || unit.provider} | Shard {unit.shardNumber} | {unit.sealed ? 'Sealed' : 'Open'}
+                              </p>
+                              <p className="mt-0.5 text-[11.5px] text-subtle">
+                                {pluralize(unit.fileCount, 'file')} | {formatBytes(unit.bytes)}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </>

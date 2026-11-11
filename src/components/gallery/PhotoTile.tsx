@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from 'react';
-import { Download, FolderPlus, Heart, MoreHorizontal, Play, Share, Trash2 } from 'lucide-react';
+import { Download, FolderPlus, Heart, MoreHorizontal, Play, Share, Trash2 } from '../ui/icons';
 import type { GalleryLayout, Photo } from '../../types';
 import { cn, formatDuration } from '../../utils/format';
 import { MediaImage } from '../ui/MediaImage';
@@ -178,7 +178,7 @@ export const PhotoTile = memo(function PhotoTile({
             }}
             className={cn('glass glass-dark', variant === 'timeline' ? 'size-7' : 'size-8')}
           >
-            <Heart size={variant === 'timeline' ? 13 : 15} strokeWidth={2.2} fill={photo.isFavorite ? 'currentColor' : 'none'} />
+            <Heart size={variant === 'timeline' ? 13 : 15} strokeWidth={2.2} weight={photo.isFavorite ? 'Filled' : 'Outline'} />
           </button>
           {variant === 'mosaic' && (
             <Menu
@@ -224,7 +224,7 @@ export const PhotoTile = memo(function PhotoTile({
                 : 'bottom-1.5 right-2 text-[11px] drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]',
           )}
         >
-          <Play size={10} fill="currentColor" strokeWidth={0} />
+          <Play size={10} weight="Filled" />
           {formatDuration(photo.durationSec ?? 0)}
         </span>
       )}

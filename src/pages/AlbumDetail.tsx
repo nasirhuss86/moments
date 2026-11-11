@@ -18,7 +18,7 @@ import {
   Trash2,
   UserPlus,
   Users,
-} from 'lucide-react';
+} from '../components/ui/icons';
 import { get } from '../services/api';
 import { keyring } from '../services/keyring';
 import { byTakenDesc, openItem, toPhoto, useLibrary, type ItemRow } from '../stores/library';

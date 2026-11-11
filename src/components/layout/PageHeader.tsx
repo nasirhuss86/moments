@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../ui/icons';
 import { useGalleryLayout, usePreferences } from '../../stores/preferences';
 import { cn } from '../../utils/format';
 import { GALLERY_LAYOUTS, GALLERY_LAYOUT_ORDER } from '../gallery/layouts/registry';

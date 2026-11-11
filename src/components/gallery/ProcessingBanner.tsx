@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ChevronRight, CloudCog } from 'lucide-react';
+import { ChevronRight, CloudCog } from '../ui/icons';
 import { useProcessing } from '../../stores/processing';
 import { pluralize, cn } from '../../utils/format';
 

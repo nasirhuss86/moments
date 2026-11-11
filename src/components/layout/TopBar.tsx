@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, CloudUpload, Moon, Search, Sun, X } from 'lucide-react';
+import { Bell, CloudUpload, Moon, Search, Sun, X } from '../ui/icons';
 import { usePreferences } from '../../stores/preferences';
 import { useLibrary } from '../../stores/library';
 import { useSession } from '../../stores/session';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Lock, LockOpen } from 'lucide-react';
+import { ArrowRight, Lock, LockOpen } from '../ui/icons';
 import { prefersReducedMotion } from './scroll';
 import { fileNameFor, loadLensItems, stillOf } from './lensMedia';
 

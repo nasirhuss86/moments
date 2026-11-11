@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { LucideIcon } from 'lucide-react';
+import type { AppIcon } from './icons';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { cn } from '../../utils/format';
 import { Sheet } from './Sheet';
 
 export interface MenuItem {
   label: string;
-  icon?: LucideIcon;
+  icon?: AppIcon;
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;

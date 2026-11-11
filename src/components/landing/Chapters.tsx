@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { Lock, Play, ArrowDown, Check } from 'lucide-react';
+import { Lock, Play, ArrowDown, Check } from '../ui/icons';
 import { Scene } from './Scene';
 import { useScrollProgress } from './scroll';
 import { Media } from './Media';
@@ -145,7 +145,7 @@ function WaveArt() {
   return (
     <div className="lp-art-wave">
       <div className="lp-pill lp-mono">
-        <Play size={14} fill="currentColor" /> youtube.com/watch?v=…
+        <Play size={14} weight="Filled" /> youtube.com/watch?v=…
       </div>
       <div className="lp-bars">
         {Array.from({ length: 36 }, (_, i) => (

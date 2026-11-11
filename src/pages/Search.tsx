@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Camera, Calendar, FileText, Film, Heart, Lock, MapPin, Search as SearchIcon, SearchX, Smartphone, X } from 'lucide-react';
+import { ArrowLeft, Camera, Calendar, FileText, Film, Heart, Lock, MapPin, Search as SearchIcon, SearchX, Smartphone, X } from '../components/ui/icons';
 import { matchesQuery, useActivePhotos } from '../hooks/usePhotos';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';

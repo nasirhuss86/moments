@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPinOff } from 'lucide-react';
+import { MapPinOff } from '../components/ui/icons';
 import { useActivePhotos } from '../hooks/usePhotos';
 import { useOpenPhoto } from '../hooks/useOpenPhoto';
 import { mediaUrl } from '../services/media';

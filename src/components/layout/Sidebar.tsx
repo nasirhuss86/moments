@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, LockKeyhole, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, HardDrive, Infinity as InfinityIcon, LockKeyhole, Crown } from '../ui/icons';
 import { useSession } from '../../stores/session';
 import { useLibrary } from '../../stores/library';
 import { cn, formatBytes } from '../../utils/format';
@@ -86,7 +86,7 @@ export function Sidebar() {
 
       <div className="mt-auto">
         <div className="relative overflow-hidden rounded-[22px] bg-gradient-to-b [@media(max-height:980px)]:hidden from-primary-soft to-primary-soft/40 px-4 pb-4 pt-5 text-center dark:from-primary-soft dark:to-transparent">
-          <Sparkles size={18} className="mx-auto text-[#f5b83d]" fill="#f5c451" strokeWidth={1.5} aria-hidden />
+          <Crown size={18} className="mx-auto text-[#f5b83d]" weight="Filled" color="#f5c451" strokeWidth={1.5} aria-hidden />
           <p className="mt-2 text-[15px] font-bold leading-snug tracking-[-0.01em] text-fg">
             Your memories.
             <br />

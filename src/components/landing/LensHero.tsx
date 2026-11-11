@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Lock } from 'lucide-react';
+import { Lock } from '../ui/icons';
 import { Scene, SCENE_KINDS } from './Scene';
 import { prefersReducedMotion } from './scroll';
 import { Media } from './Media';

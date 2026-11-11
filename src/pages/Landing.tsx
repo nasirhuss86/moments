@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FolderUp, KeyRound, Link2, Lock, UploadCloud } from 'lucide-react';
+import { FolderUp, KeyRound, Link2, Lock, UploadCloud } from '../components/ui/icons';
 import { DecryptText, SealTicker } from '../components/landing/HeroBits';
 import { PICK_EVENT } from '../components/landing/sealCore';
 import { BrandLogo, BrandStrip, brandForUrl } from '../components/landing/Brands';

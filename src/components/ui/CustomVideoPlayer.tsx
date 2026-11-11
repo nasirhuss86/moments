@@ -8,7 +8,7 @@ import {
   Maximize, 
   Minimize, 
   PictureInPicture, 
-} from 'lucide-react';
+} from './icons';
 import { cn } from '../../utils/format';
 
 export interface CustomVideoPlayerProps {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Trash2 } from '../components/ui/icons';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';
 import { useMaintenance } from '../stores/maintenance';

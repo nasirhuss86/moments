@@ -1,134 +1,10 @@
 import { Hono } from 'hono';
-import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { body, fail, newId, now, requireAdmin, requireAuth, sha256Hex, str, type App, type Ctx } from '../lib';
-import { backfillAccount, encryptSecret, getSettings, InternetArchiveProvider, loadAccounts, maintenanceRound, processPurgeQueue, providerFor, randomId } from '../storage';
+import { body, fail, newId, now, requireAdmin, requireAuth, str, type App } from '../lib';
+import { backfillAccount, encryptSecret, getSettings, InternetArchiveProvider, loadAccounts, maintenanceRound, processPurgeQueue, providerFor } from '../storage';
 
-export const ADMIN_COOKIE = 'moments_admin_token';
-const ADMIN_SESSION_DAYS = 7;
-
-async function hashAdminPassword(password: string, salt: string): Promise<string> {
-  const data = new TextEncoder().encode(salt + ':' + password);
-  const hash = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function getAdminCredentials(env: any) {
-  const rows = await env.DB.prepare(
-    `SELECT key, value FROM settings WHERE key IN ('admin_username', 'admin_password_hash', 'admin_salt')`
-  ).all();
-  const m = Object.fromEntries(rows.results.map((r: any) => [r.key, r.value]));
-
-  if (!m.admin_username || !m.admin_password_hash || !m.admin_salt) {
-    const defaultUser = 'admin';
-    const defaultPass = 'admin';
-    const salt = randomId(16);
-    const hash = await hashAdminPassword(defaultPass, salt);
-    await env.DB.batch([
-      env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_username', ?)`).bind(defaultUser),
-      env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?)`).bind(hash),
-      env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_salt', ?)`).bind(salt),
-    ]);
-    return { username: defaultUser, passwordHash: hash, salt };
-  }
-
-  return { username: m.admin_username, passwordHash: m.admin_password_hash, salt: m.admin_salt };
-}
-
-async function requireAdminSession(c: Ctx, next: () => Promise<void>) {
-  const token = c.req.header('x-admin-token') || getCookie(c, ADMIN_COOKIE);
-  if (!token) fail(401, 'Admin authentication required');
-  const tokenHash = await sha256Hex(token);
-  const session = await c.env.DB.prepare(`SELECT * FROM admin_sessions WHERE token_hash = ? AND expires_at > ?`)
-    .bind(tokenHash, now())
-    .first();
-  if (!session) fail(401, 'Admin session expired or invalid');
-  await next();
-}
-
-/**
- * Admin dashboard API: storage accounts (replication targets), health of every
- * copy, repair, users and server settings. Secret keys never leave the server.
- */
+/** Admin operations require the regular Moments session and administrator role. */
 export const admin = new Hono<App>();
-
-admin.use('/admin/*', async (c, next) => {
-  if (c.req.path.includes('/admin/auth/')) {
-    await next();
-    return;
-  }
-  await requireAdminSession(c, next);
-});
-
-// Admin authentication endpoints
-admin.post('/admin/auth/login', async (c) => {
-  const { username, password } = await body<{ username?: string; password?: string }>(c);
-  if (!username || !password) fail(400, 'Username and password required');
-  const creds = await getAdminCredentials(c.env);
-  const inputHash = await hashAdminPassword(password, creds.salt);
-  if (username !== creds.username || inputHash !== creds.passwordHash) {
-    fail(401, 'Invalid admin username or password');
-  }
-
-  const token = randomId(40);
-  const tokenHash = await sha256Hex(token);
-  const expiresAt = now() + ADMIN_SESSION_DAYS * 86_400_000;
-
-  await c.env.DB.prepare(`INSERT INTO admin_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)`)
-    .bind(tokenHash, now(), expiresAt)
-    .run();
-
-  setCookie(c, ADMIN_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure: new URL(c.req.url).protocol === 'https:',
-    path: '/',
-    maxAge: ADMIN_SESSION_DAYS * 86_400,
-  });
-
-  return c.json({ ok: true, token, username: creds.username });
-});
-
-admin.get('/admin/auth/check', async (c) => {
-  const token = c.req.header('x-admin-token') || getCookie(c, ADMIN_COOKIE);
-  if (!token) return c.json({ authenticated: false });
-  const tokenHash = await sha256Hex(token);
-  const session = await c.env.DB.prepare(`SELECT * FROM admin_sessions WHERE token_hash = ? AND expires_at > ?`)
-    .bind(tokenHash, now())
-    .first();
-  if (!session) return c.json({ authenticated: false });
-  const creds = await getAdminCredentials(c.env);
-  return c.json({ authenticated: true, username: creds.username });
-});
-
-admin.post('/admin/auth/logout', async (c) => {
-  const token = c.req.header('x-admin-token') || getCookie(c, ADMIN_COOKIE);
-  if (token) {
-    const tokenHash = await sha256Hex(token);
-    await c.env.DB.prepare(`DELETE FROM admin_sessions WHERE token_hash = ?`).bind(tokenHash).run();
-  }
-  deleteCookie(c, ADMIN_COOKIE, { path: '/' });
-  return c.json({ ok: true });
-});
-
-admin.post('/admin/auth/credentials', async (c) => {
-  await requireAdminSession(c, async () => {});
-  const { currentPassword, newUsername, newPassword } = await body<{ currentPassword?: string; newUsername?: string; newPassword?: string }>(c);
-  if (!currentPassword || !newUsername || !newPassword) fail(400, 'Current password, new username, and new password are required');
-  const creds = await getAdminCredentials(c.env);
-  const currentHash = await hashAdminPassword(currentPassword, creds.salt);
-  if (currentHash !== creds.passwordHash) fail(401, 'Current password is incorrect');
-
-  const newSalt = randomId(16);
-  const newHash = await hashAdminPassword(newPassword, newSalt);
-  await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_username', ?)`).bind(newUsername.trim()),
-    c.env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?)`).bind(newHash),
-    c.env.DB.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_salt', ?)`).bind(newSalt),
-  ]);
-
-  return c.json({ ok: true, username: newUsername.trim() });
-});
-
+admin.use('/admin/*', requireAuth, requireAdmin);
 const mask = (k: string | null) => (k ? `${k.slice(0, 4)}••••${k.slice(-2)}` : null);
 
 admin.get('/admin/overview', async (c) => {
@@ -356,18 +232,47 @@ admin.post('/admin/verify', async (c) => {
 });
 
 admin.get('/admin/users', async (c) => {
-  const rows = await c.env.DB.prepare(
-    `SELECT u.id, u.username, u.is_admin, u.created_at,
-       (SELECT COUNT(*) FROM items i WHERE i.owner_id = u.id AND i.status = 'ready') AS items,
-       (SELECT COALESCE(SUM(size), 0) FROM items i WHERE i.owner_id = u.id AND i.status = 'ready') AS bytes,
-       (SELECT MAX(created_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen
-     FROM users u ORDER BY u.created_at`,
-  ).all<Record<string, unknown>>();
+  const [rows, unitRows] = await Promise.all([
+    c.env.DB.prepare(
+      "SELECT u.id, u.username, u.is_admin, u.created_at, (SELECT COUNT(*) FROM items i WHERE i.owner_id = u.id AND i.status = 'ready') AS items, (SELECT COALESCE(SUM(size), 0) FROM items i WHERE i.owner_id = u.id AND i.status = 'ready') AS bytes, (SELECT MAX(created_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen FROM users u ORDER BY u.created_at",
+    ).all<Record<string, unknown>>(),
+    c.env.DB.prepare(
+      "SELECT si.owner_id, si.identifier, si.provider, si.shard_number, si.file_count, si.bytes, si.sealed, si.created_at, sa.label AS account_label FROM storage_items si JOIN users u ON u.id = si.owner_id LEFT JOIN storage_accounts sa ON sa.id = si.account_id ORDER BY si.owner_id, si.shard_number, si.created_at",
+    ).all<Record<string, unknown>>(),
+  ]);
+  const unitsByUser = new Map<string, Array<{ identifier: string; accountLabel: string | null; provider: string; shardNumber: number; fileCount: number; bytes: number; sealed: boolean; createdAt: number }>>();
+  for (const row of unitRows.results) {
+    if (row.owner_id == null) continue;
+    const ownerId = String(row.owner_id);
+    const units = unitsByUser.get(ownerId) ?? [];
+    units.push({
+      identifier: String(row.identifier),
+      accountLabel: row.account_label == null ? null : String(row.account_label),
+      provider: String(row.provider),
+      shardNumber: Number(row.shard_number ?? 1),
+      fileCount: Number(row.file_count ?? 0),
+      bytes: Number(row.bytes ?? 0),
+      sealed: Boolean(row.sealed),
+      createdAt: Number(row.created_at ?? 0),
+    });
+    unitsByUser.set(ownerId, units);
+  }
   return c.json({
-    users: rows.results.map((r) => ({ id: r.id, username: r.username, isAdmin: Boolean(r.is_admin), createdAt: r.created_at, items: r.items, bytes: r.bytes, lastSeen: r.last_seen })),
+    users: rows.results.map((row) => {
+      const id = String(row.id);
+      return {
+        id,
+        username: row.username,
+        isAdmin: Boolean(row.is_admin),
+        createdAt: row.created_at,
+        items: row.items,
+        bytes: row.bytes,
+        lastSeen: row.last_seen,
+        storageUnits: unitsByUser.get(id) ?? [],
+      };
+    }),
   });
 });
-
 admin.patch('/admin/users/:id', async (c) => {
   const id = c.req.param('id');
   const b = await body<{ isAdmin?: boolean }>(c);

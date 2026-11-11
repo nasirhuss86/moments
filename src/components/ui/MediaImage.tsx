@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { CloudCog, FileImage, Film, ImageOff } from 'lucide-react';
+import { CloudCog, FileImage, Film, ImageOff } from './icons';
 import type { Photo } from '../../types';
 import { useMediaUrl, type Variant } from '../../services/media';
 import { useIsProcessing } from '../../stores/processing';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleAlert, Clock3, Copy, KeyRound, Loader2, LogIn, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
+import { CircleAlert, Clock3, Copy, KeyRound, Loader2, LogIn, RefreshCw, ShieldCheck, Smartphone } from './ui/icons';
 import { Link } from 'react-router-dom';
 import type { SecureVaultAutoLock } from '../types';
 import { get, post } from '../services/api';

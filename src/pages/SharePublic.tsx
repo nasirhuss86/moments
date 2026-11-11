@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Clock, Download, KeyRound, Link2Off, Loader2, Lock, Play } from 'lucide-react';
+import { Clock, Download, KeyRound, Link2Off, Loader2, Lock, Play } from '../components/ui/icons';
 import { openShare, shareStatus, type OpenedShare, type ShareStatus } from '../services/share';
 import { downloadZip } from '../services/zip';
 import { useUi } from '../stores/ui';

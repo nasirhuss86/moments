@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart } from 'lucide-react';
+import { Heart } from '../components/ui/icons';
 import { useActivePhotos } from '../hooks/usePhotos';
 import { pluralize } from '../utils/format';
 import { LayoutSwitcher, PageHeader } from '../components/layout/PageHeader';

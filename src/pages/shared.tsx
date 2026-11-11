@@ -1,4 +1,4 @@
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from '../components/ui/icons';
 import { useUi } from '../stores/ui';
 import { Button } from '../components/ui/Button';
 

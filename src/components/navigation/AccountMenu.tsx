@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LayoutDashboard, LogOut, Monitor, Moon, Settings, Share2, Sun, Trash2 } from 'lucide-react';
+import { LogOut, Monitor, Moon, Settings, Share2, Sun, Trash2 } from '../ui/icons';
 import { usePreferences, useThemePref } from '../../stores/preferences';
 import { useSession } from '../../stores/session';
 import { Menu, type MenuEntry } from '../ui/Menu';

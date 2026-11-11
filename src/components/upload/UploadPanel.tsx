@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, FileText, Lock, RotateCw, X } from 'lucide-react';
+import { Check, ChevronDown, FileText, Lock, RotateCw, X } from '../ui/icons';
 import { useUploads } from '../../stores/uploads';
 import { useUi } from '../../stores/ui';
 import type { UploadItem } from '../../types';

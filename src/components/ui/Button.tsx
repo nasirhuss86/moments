@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import type { AppIcon } from './icons';
 import { cn } from '../../utils/format';
 
 export type ButtonVariant = 'glass' | 'primary' | 'active' | 'danger' | 'dark' | 'ghost';
@@ -25,8 +25,8 @@ const iconSize: Record<Size, number> = { sm: 15, md: 17, lg: 18 };
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: Size;
-  icon?: LucideIcon;
-  iconRight?: LucideIcon;
+  icon?: AppIcon;
+  iconRight?: AppIcon;
   children?: ReactNode;
 }
 
@@ -41,9 +41,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cn(variantClass[variant], sizeClass[size], 'font-semibold tracking-[-0.01em]', className)}
       {...rest}
     >
-      {Icon && <Icon size={iconSize[size]} strokeWidth={2.1} aria-hidden />}
+      {Icon && <Icon size={iconSize[size]} aria-hidden />}
       {children}
-      {IconRight && <IconRight size={iconSize[size] - 1} strokeWidth={2.1} aria-hidden />}
+      {IconRight && <IconRight size={iconSize[size] - 1} aria-hidden />}
     </button>
   );
 });
@@ -59,7 +59,7 @@ const circle: Record<IconSize, string> = {
 const glyph: Record<IconSize, number> = { xs: 14, sm: 16, md: 19, lg: 20, xl: 24 };
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  icon: LucideIcon;
+  icon: AppIcon;
   label: string;
   variant?: ButtonVariant;
   size?: IconSize;
@@ -82,9 +82,9 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
     >
       <Icon
         size={glyph[size]}
-        strokeWidth={size === 'xl' ? 2.4 : 2}
+
         className={iconClassName}
-        fill={fill ? 'currentColor' : 'none'}
+        weight={fill ? 'Filled' : 'Outline'}
         aria-hidden
       />
     </button>

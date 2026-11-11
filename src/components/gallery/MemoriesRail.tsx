@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Play } from 'lucide-react';
+import { Play } from '../ui/icons';
 import { useActivePhotos } from '../../hooks/usePhotos';
 import { useUi } from '../../stores/ui';
 import { computeMemories } from '../../utils/memories';
@@ -26,7 +26,7 @@ export function MemoriesRail() {
               <MediaImage photo={m.cover} variant="thumb" imgClassName="transition-transform duration-700 ease-out-soft group-hover:scale-[1.06]" />
               <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
               <span className="glass glass-dark absolute right-2.5 top-2.5 size-8 opacity-0 transition-opacity group-hover:opacity-100">
-                <Play size={14} fill="currentColor" />
+                <Play size={14} weight="Filled" />
               </span>
               <span className="absolute inset-x-3 bottom-3">
                 <span className="block text-[15px] font-bold leading-tight text-white">{m.title}</span>

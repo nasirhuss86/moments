@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ChevronDown, Plus } from 'lucide-react';
+import { ChevronDown, Plus } from '../ui/icons';
 import type { Filter } from '../../types';
 import { useActivePhotos } from '../../hooks/usePhotos';
 import { cn } from '../../utils/format';

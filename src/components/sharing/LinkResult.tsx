@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Share2 } from 'lucide-react';
+import { Check, Copy, Share2 } from '../ui/icons';
 import { Button } from '../ui/Button';
 import { QrCode } from './QrCode';
 

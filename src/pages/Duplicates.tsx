@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Copy, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, Broom, Trash2 } from '../components/ui/icons';
 import { useActivePhotos } from '../hooks/usePhotos';
 import { usePhotoActions } from '../hooks/usePhotoActions';
 import { useOpenPhoto } from '../hooks/useOpenPhoto';
@@ -40,7 +40,7 @@ export default function Duplicates() {
         subtitle={groups.length ? `${pluralize(groups.length, 'group')} · ${formatBytes(savings)} can be freed` : 'Finds copies and near-identical shots'}
         actions={
           allExtras.length > 0 && (
-            <Button variant="primary" icon={Sparkles} className="h-9 px-4 text-[13px] lg:h-10 lg:text-sm" onClick={() => setConfirmAll(true)}>
+            <Button variant="primary" icon={Broom} className="h-9 px-4 text-[13px] lg:h-10 lg:text-sm" onClick={() => setConfirmAll(true)}>
               Clean up all
             </Button>
           )

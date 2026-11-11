@@ -1,9 +1,9 @@
-import { BookImage, Clock3, FolderOpen, Heart, Image, MapPin, Search, Share2, ShieldCheck, Trash2, Workflow, type LucideIcon } from 'lucide-react';
+import { BookImage, Clock3, FolderOpen, Heart, Image, MapPin, Search, Share2, ShieldCheck, Trash2, Workflow, type AppIcon } from '../ui/icons';
 
 export interface NavEntry {
   to: string;
   label: string;
-  icon: LucideIcon;
+  icon: AppIcon;
   end?: boolean;
 }
 

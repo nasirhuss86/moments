@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MapPin, Pencil } from 'lucide-react';
+import { MapPin, Pencil } from '../ui/icons';
 import type { Photo } from '../../types';
 import { useLibrary } from '../../stores/library';
 import { cn } from '../../utils/format';

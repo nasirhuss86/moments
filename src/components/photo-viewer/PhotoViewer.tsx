@@ -24,7 +24,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from 'lucide-react';
+} from '../ui/icons';
 import { byTakenDesc, useLibrary } from '../../stores/library';
 import { useUi } from '../../stores/ui';
 import { usePhotoActions } from '../../hooks/usePhotoActions';

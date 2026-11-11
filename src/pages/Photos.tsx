@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, CloudUpload, Film, Heart, ImageOff, ImagePlus, Lock, MapPin, Smartphone } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Film, Heart, ImageOff, ImagePlus, Lock, MapPin, Smartphone } from '../components/ui/icons';
 import { applyFilter, useActivePhotos } from '../hooks/usePhotos';
 import { useUi } from '../stores/ui';
 import { useLibrary } from '../stores/library';

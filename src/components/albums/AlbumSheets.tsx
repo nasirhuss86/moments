@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Globe2, Loader2, UserMinus, UserPlus } from 'lucide-react';
+import { ExternalLink, Globe2, Loader2, UserMinus, UserPlus } from '../ui/icons';
 import { del, post } from '../../services/api';
 import { keyring } from '../../services/keyring';
 import { loadVariant } from '../../services/media';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, CloudCog, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CloudCog, RefreshCw, ShieldCheck } from '../components/ui/icons';
 import { useProcessing } from '../stores/processing';
 import { useLibrary } from '../stores/library';
 import { useUploads } from '../stores/uploads';

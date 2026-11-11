@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '../ui/icons';
 import { useSession } from '../../stores/session';
 import { Media } from './Media';
 import { useScrollProgress } from './scroll';

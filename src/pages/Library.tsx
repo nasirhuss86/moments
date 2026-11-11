@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDownUp, ChevronRight, Clock3, CloudCog, Copy, Download, Eye, FolderUp, FileUp, Folder, FolderOpen, Heart, LayoutGrid, List, MapPin, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react';
+import { ArrowDownUp, ChevronRight, Clock3, CloudCog, Copy, Download, Eye, FolderUp, FileUp, Folder, FolderOpen, Heart, LayoutGrid, List, MapPin, MoreHorizontal, Pencil, Share2, Trash2, X } from '../components/ui/icons';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';
 import { useUploads } from '../stores/uploads';
@@ -214,7 +214,7 @@ export default function Library() {
                       className="flex w-full items-center gap-3 rounded-[18px] bg-surface p-3 text-left shadow-[0_0_0_1px_var(--border)] transition-[box-shadow,transform] duration-200 hover:shadow-[0_0_0_1px_var(--border),0_6px_18px_-8px_rgb(30_26_80/0.18)] active:scale-[0.98]"
                     >
                       <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-primary-soft text-primary">
-                        <Folder size={19} fill="currentColor" fillOpacity={0.18} />
+                        <Folder size={19} weight="Filled" fillOpacity={0.18} />
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate text-[14px] font-semibold text-fg">{name}</span>

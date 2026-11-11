@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, type AppIcon } from './icons';
 import { cn } from '../../utils/format';
 import { Popover } from './Menu';
 
 export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
-  icon?: LucideIcon;
+  icon?: AppIcon;
   detail?: string;
 }
 

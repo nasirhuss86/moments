@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, CloudUpload, FileUp, FolderPlus, FolderUp, Image, Lock, Video, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CloudUpload, FileUp, FolderPlus, FolderUp, Image, Lock, Video, type AppIcon } from '../ui/icons';
 import { useUi } from '../../stores/ui';
 import { useLibrary } from '../../stores/library';
 import { useUploads } from '../../stores/uploads';
@@ -11,7 +11,7 @@ import { Sheet } from '../ui/Sheet';
 import { PromptDialog } from '../ui/Dialogs';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 
-const OPTIONS: { key: string; label: string; hint: string; icon: LucideIcon; tint: string }[] = [
+const OPTIONS: { key: string; label: string; hint: string; icon: AppIcon; tint: string }[] = [
   { key: 'photos', label: 'Upload photos', hint: 'JPEG, HEIC, PNG, RAW', icon: Image, tint: 'bg-[#ebe8fe] text-[#4938f5] dark:bg-[#8275ff]/20 dark:text-[#b3aaff]' },
   { key: 'videos', label: 'Upload videos', hint: 'MP4, MOV — large files resume', icon: Video, tint: 'bg-[#ffe9ef] text-[#e8466b] dark:bg-[#e8466b]/20 dark:text-[#ff8aa5]' },
   { key: 'files', label: 'Upload files', hint: 'Documents and anything else', icon: FileUp, tint: 'bg-[#e4f6ee] text-[#16a06b] dark:bg-[#16a06b]/20 dark:text-[#5ad6a2]' },

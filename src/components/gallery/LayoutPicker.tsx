@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '../ui/icons';
 import { useActivePhotos } from '../../hooks/usePhotos';
 import { useGalleryLayout, usePreferences } from '../../stores/preferences';
 import type { GalleryLayout, Photo } from '../../types';

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CloudUpload } from 'lucide-react';
+import { CloudUpload } from '../ui/icons';
 import { useUploads } from '../../stores/uploads';
 import { useUi } from '../../stores/ui';
 import { entriesFromDrop } from '../../utils/pick';

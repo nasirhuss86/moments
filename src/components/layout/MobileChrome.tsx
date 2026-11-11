@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search } from '../ui/icons';
 import { useSession } from '../../stores/session';
 import { useUi } from '../../stores/ui';
 import { cn } from '../../utils/format';

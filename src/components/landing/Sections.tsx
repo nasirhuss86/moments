@@ -16,7 +16,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-} from 'lucide-react';
+} from '../ui/icons';
 import { SealDemo } from './SealDemo';
 import { Journey } from './Journey';
 import { Media } from './Media';

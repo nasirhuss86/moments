@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Users } from 'lucide-react';
+import { Plus, Users } from '../ui/icons';
 import { useLibrary } from '../../stores/library';
 import { useUi } from '../../stores/ui';
 import { pluralize } from '../../utils/format';

@@ -4,7 +4,7 @@ import {
   AlertCircle, CheckCircle2, Clock3, Copy, Download, FileAudio, FileVideo,
   Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
   Save, Settings2, Square, Trash2, Upload, Workflow, X,
-} from 'lucide-react';
+} from '../components/ui/icons';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button, IconButton } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';

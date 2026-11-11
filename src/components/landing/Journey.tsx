@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Lock, MousePointer2 } from 'lucide-react';
+import { Lock, MousePointer2 } from '../ui/icons';
 import { loadLensItems } from './lensMedia';
 import { Scene } from './Scene';
 import { prefersReducedMotion } from './scroll';
@@ -89,7 +89,7 @@ export function Journey({ step }: { step: number }) {
           <img key={src} src={src} alt="" draggable={false} style={{ '--i': i } as CSSProperties} />
         ))}
       </div>
-      <MousePointer2 className="lp-j-cursor" size={26} fill="currentColor" />
+      <MousePointer2 className="lp-j-cursor" size={26} weight="Filled" />
       <span className="lp-j-chip lp-mono">
         IMG_2041.HEIC · 3.1 MB <b>+247 more</b>
       </span>

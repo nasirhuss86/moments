@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowRight, Eye, ImageUp, Lock, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, Eye, ImageUp, Lock, X } from '../ui/icons';
 import { PHOTO_EVENT, PICK_EVENT, formatBytes, loadImageData, openImage, paint, sealFileBytes, sealImageData, toHex, type SealedImage } from './sealCore';
 
 type Result = { file: File; sealed: SealedImage; stored: number; ms: number };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, Eye, Globe2, KeyRound, Link2, Link2Off, QrCode as QrIcon, Users } from 'lucide-react';
+import { Check, Copy, Eye, Globe2, KeyRound, Link2, Link2Off, QrCode as QrIcon, Users } from '../components/ui/icons';
 import { del, get } from '../services/api';
 import { listShares, type OwnerShare } from '../services/share';
 import { useLibrary } from '../stores/library';

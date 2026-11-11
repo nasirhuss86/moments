@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Download, FileUp, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, Download, FileUp, Loader2, Upload } from '../ui/icons';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Dialogs';
 import { Sheet } from '../ui/Sheet';

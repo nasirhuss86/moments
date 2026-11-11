@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2, LockKeyhole } from 'lucide-react';
+import { KeyRound, Loader2, LockKeyhole } from '../components/ui/icons';
 import { get } from '../services/api';
 import { unlockOrCreateSecureVault, useSecureVault } from '../services/secureVault';
 import { useSession } from '../stores/session';

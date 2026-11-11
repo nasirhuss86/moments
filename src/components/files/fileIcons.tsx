@@ -1,8 +1,8 @@
-import { FileArchive, FileAudio, FileImage, FileText, FileVideo, File as FileIcon, type LucideIcon } from 'lucide-react';
+import { FileArchive, FileAudio, FileImage, FileText, FileVideo, File as FileIcon, type AppIcon } from '../ui/icons';
 import type { FileKind } from '../../types';
 import { cn } from '../../utils/format';
 
-const MAP: Record<FileKind, { icon: LucideIcon; tint: string }> = {
+const MAP: Record<FileKind, { icon: AppIcon; tint: string }> = {
   document: { icon: FileText, tint: 'bg-[#e8f0ff] text-[#3b6fe0] dark:bg-[#3b6fe0]/20 dark:text-[#8db0ff]' },
   video: { icon: FileVideo, tint: 'bg-[#ffe9ef] text-[#e8466b] dark:bg-[#e8466b]/20 dark:text-[#ff8aa5]' },
   image: { icon: FileImage, tint: 'bg-[#ebe8fe] text-[#4938f5] dark:bg-[#8275ff]/20 dark:text-[#b3aaff]' },

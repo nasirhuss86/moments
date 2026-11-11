@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Copy, History, Loader2, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, History, Loader2, Pencil, RotateCcw, Trash2 } from '../ui/icons';
 import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Sheet';
 import { QrCode } from '../sharing/QrCode';

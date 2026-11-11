@@ -1,4 +1,4 @@
-import { BookImage } from 'lucide-react';
+import { BookImage } from '../ui/icons';
 import type { Album, Photo } from '../../types';
 import { cn } from '../../utils/format';
 import { MediaImage } from '../ui/MediaImage';

@@ -18,8 +18,7 @@ import {
   Image as ImageIcon,
   Video,
   Radio,
-  Sparkles
-} from 'lucide-react';
+} from '../ui/icons';
 import { useSession } from '../../stores/session';
 import { useLibrary } from '../../stores/library';
 import { useUi } from '../../stores/ui';
