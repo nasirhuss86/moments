@@ -334,7 +334,7 @@ html:has(.lp) {
   z-index: 3;
   width: 88px;
   height: 88px;
-  translate: -50% -50%;
+  margin: -44px 0 0 -44px; /* not `translate`: the CSS minifier drops it next to `transform` */
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -618,10 +618,11 @@ html:has(.lp) {
 .lp-j-tag { left: 16px; top: 16px; z-index: 3; height: 30px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 9999px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #c9c3ff; background: rgb(91 76 255 / 0.16); box-shadow: inset 0 0 0 1px rgb(157 147 255 / 0.3); }
 
 /* the photo */
-.lp-j-photo { left: 50%; top: 52%; z-index: 2; width: 46%; aspect-ratio: 4 / 3; translate: -50% -50%; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 24px 60px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08); transform: rotate(-3deg); transition: left 0.7s var(--ease), top 0.7s var(--ease), transform 0.7s var(--ease), opacity 0.35s; }
+/* centred with margins, not `translate`: the production CSS minifier drops `translate` when the rule also sets `transform` */
+.lp-j-photo { left: 50%; top: 52%; z-index: 2; width: 46%; aspect-ratio: 4 / 3; margin: -17.25% 0 0 -23%; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 24px 60px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08); transform: rotate(-3deg); transition: left 0.7s var(--ease), top 0.7s var(--ease), transform 0.7s var(--ease), opacity 0.35s; }
 .lp-j-photo > img, .lp-j-photo > canvas, .lp-j-photo > svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .lp-j-pixel, .lp-j-noise { image-rendering: pixelated; opacity: 0; transition: opacity 0.5s; }
-.lp-j-lock { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; z-index: 1; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #fff; background: var(--accent); box-shadow: 0 6px 20px rgb(91 76 255 / 0.6); opacity: 0; transform: scale(0.4); transition: opacity 0.3s, transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.lp-j-lock { position: absolute; left: 50%; bottom: 10px; margin-left: -17px; z-index: 1; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #fff; background: var(--accent); box-shadow: 0 6px 20px rgb(91 76 255 / 0.6); opacity: 0; transform: scale(0.4); transition: opacity 0.3s, transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
 .lp-j[data-step='0'] .lp-j-photo { animation: lp-j-drop 0.9s var(--ease) 0.15s both; }
 @keyframes lp-j-drop { from { transform: translateY(-80%) rotate(-14deg); opacity: 0; } to { transform: rotate(-3deg); opacity: 1; } }
 .lp-j[data-step='0'] .lp-j-pixel, .lp-j[data-step='0'] .lp-j-noise { transition-duration: 0s; }
@@ -640,7 +641,7 @@ html:has(.lp) {
 .lp-j-zone { left: 50%; top: 52%; width: 66%; height: 64%; translate: -50% -50%; border-radius: 22px; border: 2px dashed rgb(157 147 255 / 0.55); background: rgb(91 76 255 / 0.06); opacity: 0; transition: opacity 0.4s; }
 .lp-j[data-step='0'] .lp-j-zone { opacity: 1; animation: lp-pulse 1.6s ease-in-out infinite; }
 .lp-j-roll { inset: 0; }
-.lp-j-roll img { position: absolute; left: 50%; top: 52%; width: 40%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; translate: -50% -50%; filter: brightness(0.5) saturate(0.8); opacity: 0; transform: rotate(0deg); transition: opacity 0.4s, transform 0.7s var(--ease); }
+.lp-j-roll img { position: absolute; left: 50%; top: 52%; width: 40%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; margin: -15% 0 0 -20%; filter: brightness(0.5) saturate(0.8); opacity: 0; transform: rotate(0deg); transition: opacity 0.4s, transform 0.7s var(--ease); }
 .lp-j[data-step='0'] .lp-j-roll img { opacity: 1; transform: translate(calc((var(--i) - 1) * 26%), calc(-6% + var(--i) * 2%)) rotate(calc(-12deg + var(--i) * 10deg)); transition-delay: calc(var(--i) * 80ms); }
 .lp-j-cursor { left: 66%; top: 64%; z-index: 3; color: #fff; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.6)); opacity: 0; transition: opacity 0.3s; }
 .lp-j[data-step='0'] .lp-j-cursor { opacity: 1; animation: lp-j-cursor 1s var(--ease) 0.15s both; }
@@ -650,7 +651,7 @@ html:has(.lp) {
 .lp-j[data-step='0'] .lp-j-chip { opacity: 1; transition-delay: 0.8s; }
 
 /* 1 · key rings closing around the photo */
-.lp-j-rings { left: 50%; top: 50%; width: 76%; translate: -50% -50%; z-index: 1; overflow: visible; opacity: 0; transform: scale(1.25); transition: opacity 0.5s, transform 0.9s var(--ease); }
+.lp-j-rings { left: 50%; top: 50%; width: 76%; margin: -38% 0 0 -38%; z-index: 1; overflow: visible; opacity: 0; transform: scale(1.25); transition: opacity 0.5s, transform 0.9s var(--ease); }
 .lp-j[data-step='1'] .lp-j-rings { opacity: 1; transform: none; }
 .lp-j-ring { transform-origin: 100px 100px; animation: lp-spin calc(40s + var(--i) * 14s) linear infinite; }
 .lp-j-ring:nth-of-type(2) { animation-direction: reverse; }
@@ -761,12 +762,20 @@ html:has(.lp) {
 .lp-lab-tag-l { left: 16px; }
 .lp-lab-tag-r { right: 16px; color: #c9c3ff; }
 
-.lp-lab-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 14px 14px 14px 18px; border-radius: 24px; background: var(--panel); }
-.lp-lab-actions { display: flex; flex-wrap: wrap; gap: 8px; order: 2; }
-.lp-lab-stats { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; }
-.lp-lab-stats div { display: grid; gap: 3px; min-width: 0; }
+/* One row: stats on the left, the two buttons at the right end. The stats give way first
+   (the IV shortens with an ellipsis); only narrower screens stack the buttons underneath. */
+.lp-lab-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; padding: 14px 14px 14px 18px; border-radius: 24px; background: var(--panel); }
+.lp-lab-stats { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; gap: 10px 26px; margin: 0; }
+.lp-lab-stats div { display: grid; gap: 3px; min-width: 0; flex: none; }
+.lp-lab-stats div:nth-child(3) { flex: 0 1 auto; }
+.lp-lab-actions { flex: none; display: flex; flex-wrap: nowrap; gap: 8px; order: 2; }
+@media (max-width: 1020px) {
+  .lp-lab-bar { flex-direction: column; align-items: stretch; }
+  .lp-lab-stats { flex-wrap: wrap; }
+  .lp-lab-actions { align-self: flex-end; }
+}
 .lp-lab-stats dt { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
-.lp-lab-stats dd { margin: 0; font-size: 13px; color: var(--text); white-space: nowrap; }
+.lp-lab-stats dd { margin: 0; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .lp-lab-stream { display: flex; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 1; padding: 6px 0; color: rgb(157 147 255 / 0.5); -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
 .lp-lab-stream span { flex: none; padding-right: 1ch; animation: lp-stream 60s linear infinite; }
@@ -795,7 +804,7 @@ html:has(.lp) {
   .lp-lab-tag-l { left: 10px; }
   .lp-lab-tag-r { right: 10px; }
   .lp-lab-handle { width: 46px; height: 46px; }
-  .lp-lab-actions { order: 0; width: 100%; }
+  .lp-lab-actions { align-self: stretch; }
   .lp-lab-actions > * { flex: 1; justify-content: center; }
   .lp-lab-caption { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; border-radius: 22px; }
   .lp-lab-caption .lp-copy { justify-self: end; }
