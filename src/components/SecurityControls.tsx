@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock3, Copy, KeyRound, Loader2, ShieldCheck, Smartphone } from 'lucide-react';
+import { CircleAlert, Clock3, Copy, KeyRound, Loader2, LogIn, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { SecureVaultAutoLock } from '../types';
 import { get, post } from '../services/api';
@@ -9,17 +9,23 @@ import { generateRecoveryCodes, generateTotpSeed, hashRecoveryCode } from '../se
 import { usePreferences } from '../stores/preferences';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
+import { cn } from '../utils/format';
 import { QrCode } from './sharing/QrCode';
 import { Button } from './ui/Button';
 import { Field } from './ui/Dialogs';
 import { Sheet } from './ui/Sheet';
+import { Select, type SelectOption } from './ui/Select';
 
 interface SecurityInfo { twoFactorEnabled: boolean; twoFactorEnabledAt: number | null; recoveryCodesRemaining: number }
 interface SecurityEvent { type: string; createdAt: number; device: string | null }
 
-const AUTO_LOCK_LABELS: Record<SecureVaultAutoLock, string> = {
-  '1': 'After 1 minute', '5': 'After 5 minutes', '15': 'After 15 minutes', '60': 'After 60 minutes', leave: 'When I leave this tab',
-};
+const AUTO_LOCK_OPTIONS: SelectOption<SecureVaultAutoLock>[] = [
+  { value: '1', label: 'After 1 minute' },
+  { value: '5', label: 'After 5 minutes' },
+  { value: '15', label: 'After 15 minutes' },
+  { value: '60', label: 'After 60 minutes' },
+  { value: 'leave', label: 'When I leave this tab' },
+];
 const EVENT_LABELS: Record<string, string> = {
   sign_in: 'Signed in', sign_in_failed: 'Failed sign-in', two_factor_failed: 'Incorrect two-factor code',
   two_factor_enabled: 'Two-factor sign-in enabled', two_factor_disabled: 'Two-factor sign-in disabled',
@@ -36,9 +42,14 @@ function AutoLockControl() {
         <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-primary-soft text-primary"><Clock3 size={18} /></span>
         <span><span className="block text-[14.5px] font-semibold text-fg">Secure Vault auto-lock</span><span className="block text-[13px] text-muted">The Vault key stays in memory only while unlocked.</span></span>
       </span>
-      <select className="input w-full sm:w-[220px]" value={value} onChange={(event) => setAutoLock(event.target.value as SecureVaultAutoLock)} aria-label="Secure Vault auto-lock time">
-        {(Object.keys(AUTO_LOCK_LABELS) as SecureVaultAutoLock[]).map((key) => <option key={key} value={key}>{AUTO_LOCK_LABELS[key]}</option>)}
-      </select>
+      <div className="w-full sm:w-[220px]">
+        <Select<SecureVaultAutoLock>
+          label="Secure Vault auto-lock time"
+          value={value}
+          options={AUTO_LOCK_OPTIONS}
+          onChange={setAutoLock}
+        />
+      </div>
     </div>
   );
 }
@@ -164,8 +175,55 @@ export function SecurityControls() {
     <AutoLockControl />
     <Link to="/vault" className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-fg/[0.03]"><span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-primary-soft text-primary"><KeyRound size={18} /></span><span className="min-w-0 flex-1"><span className="block text-[14.5px] font-semibold text-fg">Secure Vault</span><span className="block text-[13px] text-muted">Passwords, confidential documents and health checks</span></span><ShieldCheck size={18} className="text-subtle" aria-hidden /></Link>
     <section className="px-4 py-4" aria-label="Security activity">
-      <div className="mb-3 flex items-center justify-between gap-3"><div><h3 className="text-[14.5px] font-semibold text-fg">Recent security activity</h3><p className="text-[13px] text-muted">Sign-ins and important account changes.</p></div><button type="button" className="text-[12.5px] font-semibold text-primary hover:underline" onClick={refresh}>Refresh</button></div>
-      {events.length ? <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-2xl bg-surface-2 px-3">{events.map((event, index) => <li key={`${event.type}-${event.createdAt}-${index}`} className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4"><span className="min-w-0 text-[13px] font-medium text-fg">{EVENT_LABELS[event.type] ?? 'Account security event'}<span className="block truncate text-[12px] font-normal text-muted">{event.device || 'Device not reported'}</span></span><time className="shrink-0 text-[12px] text-muted" dateTime={new Date(event.createdAt).toISOString()}>{new Date(event.createdAt).toLocaleString()}</time></li>)}</ul> : <div className="rounded-2xl bg-surface-2 px-4 py-5 text-center text-[13px] text-muted">No security activity yet.</div>}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="glass glass-active size-10 !shrink-0 !gap-0 !rounded-[14px]">
+            <ShieldCheck size={18} strokeWidth={2} aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[14.5px] font-semibold text-fg">Recent security activity</h3>
+            <p className="mt-0.5 text-[13px] text-muted">Sign-ins and important account changes.</p>
+          </div>
+        </div>
+        <Button variant="glass" size="sm" icon={RefreshCw} disabled={loading} onClick={refresh} aria-label="Refresh security activity">
+          {loading ? 'Refreshing' : 'Refresh'}
+        </Button>
+      </div>
+      {loading && !events.length ? (
+        <div className="glass-surface flex items-center gap-3 rounded-[20px] px-4 py-5 text-[13px] text-muted" role="status">
+          <Loader2 size={17} className="animate-spin text-primary" aria-hidden /> Loading security activity
+        </div>
+      ) : events.length ? (
+        <div className="glass-surface max-h-[19rem] overflow-y-auto rounded-[20px] p-2">
+          <ul className="flex flex-col gap-1">
+            {events.map((event, index) => {
+              const failed = event.type === 'sign_in_failed' || event.type === 'two_factor_failed';
+              const Icon = failed ? CircleAlert : event.type === 'sign_in' ? LogIn : ShieldCheck;
+              const tone = failed ? 'bg-danger/10 text-danger' : event.type === 'sign_in' ? 'bg-[#159a66]/10 text-[#128054] dark:text-[#5de0a3]' : 'bg-primary-soft text-primary';
+              const createdAt = new Date(event.createdAt);
+              return (
+                <li key={`${event.type}-${event.createdAt}-${index}`} className="flex min-w-0 items-center gap-3 rounded-[15px] border border-transparent px-3 py-3 transition-colors hover:border-line hover:bg-fg/[0.035]">
+                  <span className={cn('glass size-10 !shrink-0 !gap-0 !rounded-[14px]', tone)}>
+                    <Icon size={17} strokeWidth={2} aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-semibold text-fg">{EVENT_LABELS[event.type] ?? 'Account security event'}</span>
+                    <span className="mt-0.5 block truncate text-[12px] text-muted" title={event.device ?? undefined}>{event.device || 'Device not reported'}</span>
+                  </div>
+                  <time className="shrink-0 text-right text-[11.5px] font-medium text-muted" dateTime={createdAt.toISOString()} title={createdAt.toLocaleString()}>
+                    {createdAt.toLocaleString()}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : (
+        <div className="glass-surface flex items-center gap-3 rounded-[20px] px-4 py-4">
+          <span className="glass size-10 !shrink-0 !gap-0 !rounded-[14px] bg-primary-soft text-primary"><ShieldCheck size={18} aria-hidden /></span>
+          <div><p className="text-[13px] font-semibold text-fg">No recent activity</p><p className="mt-0.5 text-[12px] text-muted">Sign-ins and account changes will appear here.</p></div>
+        </div>
+      )}
     </section>
     <TwoFactorSetupSheet open={setupOpen} onClose={() => setSetupOpen(false)} onEnabled={refresh} />
     <TwoFactorDisableSheet open={disableOpen} onClose={() => setDisableOpen(false)} onDisabled={refresh} />
