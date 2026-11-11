@@ -11,6 +11,7 @@ import { publish } from './routes/publish';
 import { admin } from './routes/admin';
 import { apiV1 } from './routes/api_v1';
 import { automations } from './routes/automations';
+import { secrets } from './routes/secrets';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -24,6 +25,7 @@ api.route('/', publish);
 api.route('/', admin);
 api.route('/', apiV1);
 api.route('/', automations);
+api.route('/', secrets);
 
 const app = new Hono<App>();
 app.route('/api', api);
@@ -46,6 +48,17 @@ export default {
       `UPDATE automation_jobs SET status = 'queued', resume = 1, runner_id = NULL, stage = 'Runner restarted; resuming', heartbeat_at = NULL, updated_at = ?
        WHERE status = 'running' AND heartbeat_at < ?`,
     ).bind(t, t - 10 * 60_000).run();
+    const secureVaultTables = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('secrets', 'secret_versions')`,
+    ).all<{ name: string }>();
+    if (secureVaultTables.results.length === 2) {
+      await env.DB.batch([
+        env.DB.prepare(`DELETE FROM secret_versions WHERE secret_id IN (SELECT id FROM secrets WHERE deleted_at IS NOT NULL AND deleted_at < ?)`)
+          .bind(t - TRASH_DAYS * 86_400_000),
+        env.DB.prepare(`DELETE FROM secrets WHERE deleted_at IS NOT NULL AND deleted_at < ?`)
+          .bind(t - TRASH_DAYS * 86_400_000),
+      ]);
+    }
     const stale = await env.DB.prepare(
       `SELECT id FROM items WHERE (deleted_at IS NOT NULL AND deleted_at < ?) OR (status = 'uploading' AND created_at < ?) LIMIT 500`,
     )

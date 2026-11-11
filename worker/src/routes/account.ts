@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { b64url, body, createSession, destroySession, fail, hexToBytes, hmacHex, now, newId, requireAuth, safeEqual, sha256Hex, str, SESSION_COOKIE, type App, type Ctx } from '../lib';
 import { randomId } from '../storage';
-import { openTotpSeed, recordSecurityEvent, sealTotpSeed } from '../security';
+import { openTotpSeed, recordSecurityEvent, sealTotpSeed, type SecurityEventType } from '../security';
 import { verifyTotpCode } from '../totp';
 
 const MIN_ITERATIONS = 310_000;
@@ -276,6 +276,14 @@ account.get('/me/security/events', async (c) => {
   return c.json({ events: events.results.map((event) => ({ type: event.type, createdAt: event.created_at, device: event.user_agent_short })) });
 });
 
+const SECURITY_EVENT_TYPES = new Set<SecurityEventType>(['secure_vault_export', 'secure_share_created', 'cloud_account_connected', 'cloud_account_disconnected']);
+account.post('/me/security/events', async (c) => {
+  const b = await body<{ type: string }>(c);
+  const type = str(b.type, 'event type', 40);
+  if (!SECURITY_EVENT_TYPES.has(type as SecurityEventType)) fail(400, 'Unsupported security event');
+  await recordSecurityEvent(c, c.get('userId'), type as SecurityEventType);
+  return c.json({ ok: true });
+});
 account.post('/me/totp/enable', async (c) => {
   const userId = c.get('userId');
   const b = await body<{ authKey: string; seed: string; code: string; recoveryCodeHashes: string[] }>(c);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { KeyRound, Loader2, LockKeyhole } from 'lucide-react';
 import { get } from '../services/api';
 import { unlockOrCreateSecureVault, useSecureVault } from '../services/secureVault';
 import { useSession } from '../stores/session';
@@ -7,6 +7,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Dialogs';
 import { cn } from '../utils/format';
+import { PasswordManager } from '../components/vault/PasswordManager';
 
 const TABS = ['Passwords', 'Documents', 'Health'] as const;
 type Tab = (typeof TABS)[number];
@@ -111,22 +112,7 @@ export default function SecureVault() {
           </form>
         </section>
       ) : (
-        <section className="mt-8 rounded-[24px] border border-line bg-surface p-6 sm:p-8">
-          <div className="flex items-center gap-3">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary"><ShieldCheck size={21} /></span>
-            <div>
-              <h2 className="text-[18px] font-bold text-fg">{active}</h2>
-              <p className="text-[13px] text-muted">Secure Vault unlocked in memory for this session.</p>
-            </div>
-          </div>
-          <p className="mt-6 rounded-2xl bg-surface-2 p-4 text-[14px] leading-relaxed text-muted">
-            {active === 'Passwords'
-              ? 'Your encrypted password manager is ready for setup.'
-              : active === 'Documents'
-                ? 'Confidential documents will be stored separately from your photo library.'
-                : 'Password health checks will run locally in this browser.'}
-          </p>
-        </section>
+        <PasswordManager activeTab={active} />
       )}
     </div>
   );
