@@ -33,7 +33,8 @@ const page = (el: React.ReactNode) => <Suspense fallback={<PageSkeleton />}>{el}
 const standalone = (el: React.ReactNode) => <Suspense fallback={<Splash />}>{el}</Suspense>;
 
 const router = createBrowserRouter([
-  { path: '/welcome', element: standalone(<Landing />) },
+  { path: '/', element: standalone(<Landing />) },
+  { path: '/welcome', element: <Navigate to="/" replace /> },
   { path: '/login', element: standalone(<Auth mode="login" />) },
   { path: '/signup', element: standalone(<Auth mode="signup" />) },
   { path: '/s/:id', element: standalone(<SharePublic />) },
@@ -41,7 +42,8 @@ const router = createBrowserRouter([
   {
     element: <AppShell />,
     children: [
-      { index: true, element: <Photos /> },
+      { path: 'dashboard', element: <Photos /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'albums', element: page(<Albums />) },
       { path: 'albums/:id', element: page(<AlbumDetail />) },
       { path: 'favorites', element: page(<Favorites />) },
@@ -57,7 +59,7 @@ const router = createBrowserRouter([
       { path: 'processing', element: page(<Processing />) },
       { path: 'automations', element: page(<Automations />) },
       { path: 'admin', element: page(<Admin />) },
-      { path: '*', element: <Navigate to="/" replace /> },
+      { path: '*', element: <Navigate to="/dashboard" replace /> },
     ],
   },
 ]);

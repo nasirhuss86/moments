@@ -62,7 +62,7 @@ function Shell() {
   const libraryLoaded = useLibrary((s) => s.loaded);
   const selecting = useUi((s) => s.selecting || s.selection.size > 0);
   const setAddSheetOpen = useUi((s) => s.setAddSheetOpen);
-  const heroPage = pathname === '/';
+  const heroPage = pathname === '/dashboard';
   const desktop = useIsDesktop();
   const [card, setCard] = useState<HTMLDivElement | null>(null);
 

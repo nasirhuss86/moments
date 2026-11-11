@@ -30,7 +30,7 @@ export function MobileHeader({ transparent }: { transparent?: boolean }) {
       )}
     >
       <div className="flex h-14 items-center gap-2 px-4">
-        <Link to="/" aria-label="Moments home">
+        <Link to="/dashboard" aria-label="Moments home">
           <Logo />
         </Link>
         <div className="ml-auto flex items-center gap-1">

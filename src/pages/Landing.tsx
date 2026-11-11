@@ -69,7 +69,7 @@ export default function Landing() {
   return (
     <div ref={root} className="lp">
       <nav className="lp-nav" data-solid={solid || undefined} data-hidden={navHidden || undefined}>
-        <Link to="/welcome" className="lp-brand" aria-label="Moments home">
+        <Link to="/" className="lp-brand" aria-label="Moments home">
           <LogoMark className="h-[24px] w-[34px]" />
           <span>moments</span>
         </Link>
@@ -84,7 +84,7 @@ export default function Landing() {
             Try it
           </a>
           {signedIn ? (
-            <Link to="/" className="lp-nav-pill lp-nav-pill-solid">
+            <Link to="/dashboard" className="lp-nav-pill lp-nav-pill-solid">
               Open library
             </Link>
           ) : (
@@ -119,7 +119,7 @@ export default function Landing() {
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-grid">
           <div className="lp-footer-brand">
-            <Link to="/welcome" className="lp-brand">
+            <Link to="/" className="lp-brand">
               <LogoMark className="h-[22px] w-[31px]" />
               <span>moments</span>
             </Link>
@@ -168,7 +168,7 @@ function HeroContent({ signedIn }: { signedIn: boolean }) {
   const go = (e?: FormEvent) => {
     e?.preventDefault();
     if (!signedIn) navigate('/signup');
-    else navigate(mode === 'link' ? '/automations' : '/');
+    else navigate(mode === 'link' ? '/automations' : '/dashboard');
   };
 
   return (

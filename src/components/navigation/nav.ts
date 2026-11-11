@@ -8,7 +8,7 @@ export interface NavEntry {
 }
 
 export const SIDEBAR_NAV: NavEntry[] = [
-  { to: '/', label: 'Photos', icon: Image, end: true },
+  { to: '/dashboard', label: 'Photos', icon: Image, end: true },
   { to: '/albums', label: 'Albums', icon: BookImage },
   { to: '/favorites', label: 'Favorites', icon: Heart },
   { to: '/recent', label: 'Recent', icon: Clock3 },
@@ -22,7 +22,7 @@ export const SIDEBAR_NAV: NavEntry[] = [
 
 export const TAB_NAV: { left: NavEntry[]; right: NavEntry[] } = {
   left: [
-    { to: '/', label: 'Photos', icon: Image, end: true },
+    { to: '/dashboard', label: 'Photos', icon: Image, end: true },
     { to: '/albums', label: 'Albums', icon: BookImage },
   ],
   right: [

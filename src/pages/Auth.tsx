@@ -25,7 +25,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const signup = useSession((s) => s.signup);
   const navigate = useNavigate();
   const location = useLocation();
-  const next = new URLSearchParams(location.search).get('next') || '/';
+  const next = new URLSearchParams(location.search).get('next') || '/dashboard';
   const [username, setUsername] = useState('');
   const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [password, setPassword] = useState('');
