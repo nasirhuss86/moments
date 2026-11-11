@@ -43,7 +43,6 @@ const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { path: 'dashboard', element: <Photos /> },
-      { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'albums', element: page(<Albums />) },
       { path: 'albums/:id', element: page(<AlbumDetail />) },
       { path: 'favorites', element: page(<Favorites />) },
