@@ -78,21 +78,23 @@ function Shell() {
   return (
     <div className="flex min-h-dvh bg-bg lg:h-dvh lg:overflow-hidden lg:bg-sidebar">
       <Sidebar />
-      {/* Desktop: the content sits in a rounded card beside the sidebar and scrolls inside it. */}
-      <div
-        ref={setCard}
-        className="card-scroll flex min-w-0 flex-1 flex-col lg:m-3 lg:overflow-y-auto lg:overscroll-contain lg:rounded-[28px] lg:bg-bg lg:shadow-[0_0_0_1px_rgb(44_51_61/0.04),0_10px_40px_-18px_rgb(44_51_61/0.12)] dark:lg:shadow-[0_0_0_1px_rgb(255_255_255/0.05),0_10px_40px_-18px_rgb(0_0_0/0.6)]"
-      >
-        <ScrollRootContext.Provider value={desktop ? card : null}>
-          <TopBar />
-          {pathname !== '/search' && <MobileHeader transparent={heroPage} />}
-          <main
-            key={pathname.split('/')[1]}
-            className="anim-page w-full min-w-0 flex-1 px-4 pb-[calc(96px+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-16"
-          >
-            <Outlet />
-          </main>
-        </ScrollRootContext.Provider>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <TopBar />
+        {/* Desktop gallery content scrolls inside its own rounded surface below the app bar. */}
+        <div
+          ref={setCard}
+          className="card-scroll flex min-h-0 min-w-0 flex-1 flex-col lg:mx-3 lg:mb-3 lg:overflow-y-auto lg:overscroll-contain lg:rounded-[28px] lg:bg-bg lg:shadow-[0_0_0_1px_rgb(44_51_61/0.04),0_10px_40px_-18px_rgb(44_51_61/0.12)] dark:lg:shadow-[0_0_0_1px_rgb(255_255_255/0.05),0_10px_40px_-18px_rgb(0_0_0/0.6)]"
+        >
+          <ScrollRootContext.Provider value={desktop ? card : null}>
+            {pathname !== '/search' && <MobileHeader transparent={heroPage} />}
+            <main
+              key={pathname.split('/')[1]}
+              className="anim-page w-full min-w-0 flex-1 px-4 pb-[calc(96px+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-16"
+            >
+              <Outlet />
+            </main>
+          </ScrollRootContext.Provider>
+        </div>
       </div>
 
       {!selecting && <BottomNav />}

@@ -46,7 +46,7 @@ export function TopBar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 hidden h-[80px] shrink-0 items-center gap-4 bg-transparent px-8 lg:flex lg:rounded-t-[28px]">
+    <header className="relative z-30 hidden h-[80px] shrink-0 items-center gap-4 bg-sidebar px-8 lg:flex">
       <form
         role="search"
         className="search-field flex h-12 w-full max-w-[540px] items-center gap-3 rounded-full pl-[18px] pr-2"

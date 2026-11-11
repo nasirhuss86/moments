@@ -19,7 +19,7 @@ export function Sidebar() {
   const used = photos.reduce((n, p) => n + p.bytes, 0) + files.reduce((n, f) => n + f.bytes, 0);
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col bg-sidebar px-4 pb-5 pt-8 lg:flex">
+    <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col overflow-y-auto overscroll-contain bg-sidebar px-4 pb-5 pt-8 lg:flex">
       <Link to="/" aria-label="Moments landing page" className="block w-fit">
         <Logo stacked className="px-3" />
       </Link>
