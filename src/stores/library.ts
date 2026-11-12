@@ -184,8 +184,8 @@ interface LibraryState {
   createAlbum: (title: string, description?: string, photoIds?: string[]) => Promise<string>;
   updateAlbum: (id: string, patch: Partial<Pick<Album, 'title' | 'description' | 'coverPhotoId'>>) => Promise<void>;
   deleteAlbum: (id: string) => Promise<void>;
-  addToAlbum: (albumId: string, photoIds: string[]) => Promise<number>;
-  removeFromAlbum: (albumId: string, photoIds: string[]) => Promise<void>;
+  addToAlbum: (albumId: string, itemIds: string[]) => Promise<number>;
+  removeFromAlbum: (albumId: string, itemIds: string[]) => Promise<void>;
   leaveAlbum: (albumId: string) => Promise<void>;
 
   renameFile: (id: string, name: string) => Promise<void>;
@@ -398,18 +398,18 @@ export const useLibrary = create<LibraryState>()((set, get_) => {
     deleteAlbum: (id) => optimistic((s) => ({ albums: s.albums.filter((a) => a.id !== id) }), () => del(`/albums/${id}`)),
 
     /** Wraps each of your item keys with the album key so other members can open them. */
-    addToAlbum: async (albumId, photoIds) => {
+    addToAlbum: async (albumId, itemIds) => {
       const albumKey = keyring.album(albumId);
       const items = await Promise.all(
-        photoIds.map(async (itemId) => ({ itemId, wrappedItemKey: await wrapRaw(await exportRaw(keyring.item({ id: itemId, access: { type: 'own' } })), albumKey) })),
+        itemIds.map(async (itemId) => ({ itemId, wrappedItemKey: await wrapRaw(await exportRaw(keyring.item({ id: itemId, access: { type: 'own' } })), albumKey) })),
       );
       const res = await post<{ added: number }>(`/albums/${albumId}/items`, { items });
       void get_().refreshAlbums();
       return res.added;
     },
 
-    removeFromAlbum: async (albumId, photoIds) => {
-      await post(`/albums/${albumId}/items/remove`, { itemIds: photoIds });
+    removeFromAlbum: async (albumId, itemIds) => {
+      await post(`/albums/${albumId}/items/remove`, { itemIds });
       void get_().refreshAlbums();
     },
 

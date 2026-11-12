@@ -43,17 +43,14 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
 
   // Live availability while choosing a username.
   useEffect(() => {
-    if (!isSignup || !clean) {
-      setAvailability('idle');
-      return;
-    }
-    setAvailability('checking');
+    if (!isSignup || !clean) return;
+    const controller = new AbortController();
     const t = window.setTimeout(() => {
-      get<{ valid: boolean; available: boolean }>(`/auth/username?u=${encodeURIComponent(clean)}`)
+      get<{ valid: boolean; available: boolean }>(`/auth/username?u=${encodeURIComponent(clean)}`, controller.signal)
         .then((r) => setAvailability(!r.valid ? 'invalid' : r.available ? 'available' : 'taken'))
-        .catch(() => setAvailability('idle'));
+        .catch(() => { if (!controller.signal.aborted) setAvailability('idle'); });
     }, 350);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); controller.abort(); };
   }, [clean, isSignup]);
 
   if (status === 'ready') return <Navigate to={next} replace />;
@@ -117,7 +114,11 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
               <input
                 className="input pl-9 pr-10"
                 value={username}
-                onChange={(e) => setUsername(e.target.value.replace(/\s/g, ''))}
+                onChange={(e) => {
+                  const value = e.target.value.replace(/\s/g, '');
+                  setUsername(value);
+                  setAvailability(value ? 'checking' : 'idle');
+                }}
                 autoComplete="username"
                 autoCapitalize="none"
                 autoCorrect="off"

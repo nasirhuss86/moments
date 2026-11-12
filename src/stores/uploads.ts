@@ -4,7 +4,6 @@ import { api, post } from '../services/api';
 import { PART_SIZE, seedMedia } from '../services/media';
 import { keyring } from '../services/keyring';
 import { prepareFile, type Prepared } from '../services/processing';
-import { isHeic, isRaw } from '../services/convert';
 import { encryptBytes, encryptJson, keystore, newKey, wrapRaw } from '../services/vault';
 import { useLibrary, type ItemRow } from './library';
 import { useProcessing } from './processing';
@@ -132,7 +131,7 @@ export const useUploads = create<UploadState>()((set, get) => {
       if (prep.kind !== 'file') seedMedia(itemId, 'orig', job.file);
       useLibrary.getState().addUploaded(job.row!, prep.meta);
       useProcessing.getState().track(itemId, parts.thumb + parts.preview + parts.orig);
-      if (job.albumId && prep.kind !== 'file') await useLibrary.getState().addToAlbum(job.albumId, [itemId]);
+      if (job.albumId) await useLibrary.getState().addToAlbum(job.albumId, [itemId]);
       patch(id, { status: 'done', progress: 1 });
       jobs.delete(id);
     } catch (err) {
@@ -149,8 +148,7 @@ export const useUploads = create<UploadState>()((set, get) => {
     enqueue: (files, albumId, folders) => {
       const added: UploadItem[] = files.map((file, i) => {
         const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-        const media = file.type.startsWith('image/') || file.type.startsWith('video/') || isHeic(file.name) || isRaw(file.name);
-        jobs.set(id, { file, albumId: media ? albumId : undefined, folder: folders?.[i] });
+        jobs.set(id, { file, albumId, folder: folders?.[i] });
         return {
           id,
           fileName: file.name,
