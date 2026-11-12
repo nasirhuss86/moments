@@ -1,4 +1,4 @@
-import type { Access, ItemMeta, Photo } from '../types';
+import type { Access, ItemMeta, LibraryFile, Photo } from '../types';
 import { get, post } from './api';
 import { keyring } from './keyring';
 import { b64u, decryptJson, derivePasswordKeys, encryptJson, exportRaw, fromB64u, importAes, keystore, randomBytes, randomToken, SHARE_KDF_ITERATIONS, unwrapKey, unwrapRaw, wrapRaw } from './vault';
@@ -86,10 +86,11 @@ export async function listShares(): Promise<OwnerShare[]> {
 // --- Opening a share (no account needed) -----------------------------------------
 
 export interface ShareStatus {
-  status: 'ok' | 'expired' | 'revoked';
+  status: 'ok' | 'expired' | 'revoked' | 'consumed';
   needsPassword?: boolean;
   passwordSalt?: string | null;
   ownerName?: string;
+  secure?: boolean;
 }
 
 export interface OpenedShare {
@@ -100,6 +101,9 @@ export interface OpenedShare {
   kind: 'items' | 'album';
   expiresAt: number | null;
   photos: Photo[];
+  files: LibraryFile[];
+  watermark: boolean;
+  oneTime: boolean;
 }
 
 interface Manifest {
@@ -109,6 +113,10 @@ interface Manifest {
   wrappedShareKey: string | null;
   wrappedAlbumKey: string | null;
   allowDownload: boolean;
+  keyScope: 'vault' | 'secure';
+  oneTime: boolean;
+  watermark: boolean;
+  viewToken: string | null;
   ownerName: string;
   createdAt: number;
   expiresAt: number | null;
@@ -140,7 +148,7 @@ export async function openShare(id: string, fragmentKey: string | null, password
   }
 
   const itemWrapKey = m.kind === 'album' && m.wrappedAlbumKey ? await unwrapKey(m.wrappedAlbumKey, shareKey) : shareKey;
-  const accessInfo: Access = { type: 'share', shareId: id, access, allowDownload: m.allowDownload };
+  const accessInfo: Access = { type: 'share', shareId: id, access, allowDownload: m.allowDownload, secure: m.keyScope === 'secure', viewToken: m.viewToken, watermark: m.watermark };
   const photos = (
     await Promise.all(
       m.items
@@ -152,5 +160,16 @@ export async function openShare(id: string, fragmentKey: string | null, password
     )
   ).filter((p): p is Photo => Boolean(p));
 
-  return { id, title, ownerName: m.ownerName, allowDownload: m.allowDownload, kind: m.kind, expiresAt: m.expiresAt, photos };
+  const files = (
+    await Promise.all(m.items.filter((item) => item.kind === 'file').map(async (item): Promise<LibraryFile | null> => {
+      const meta = await openItem(item, item.wrappedKey, itemWrapKey, accessInfo);
+      if (!meta) return null;
+      const fileName = meta.fileName || meta.title || 'Shared document';
+      const mime = meta.mimeType || 'application/octet-stream';
+      const kind: LibraryFile['kind'] = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : /\.(zip|rar|7z|tar|gz)$/i.test(fileName) || /zip|rar|7z|tar|gzip/.test(mime) ? 'archive' : /pdf|word|sheet|presentation|text|document/.test(mime) || /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv)$/i.test(fileName) ? 'document' : 'other';
+      return { id: item.id, name: fileName, kind, mimeType: mime, bytes: item.size, folder: meta.folder || 'Shared files', updatedAt: new Date(m.createdAt).toISOString(), parts: item.parts, access: accessInfo };
+    }))
+  ).filter((file): file is LibraryFile => Boolean(file));
+
+  return { id, title, ownerName: m.ownerName, allowDownload: m.allowDownload, kind: m.kind, expiresAt: m.expiresAt, photos, files, watermark: m.watermark, oneTime: m.oneTime };
 }

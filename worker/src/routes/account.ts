@@ -48,7 +48,7 @@ async function recoveryCodeHash(userId: string, normalizedCode: string) {
 }
 
 async function userPayload(c: Ctx, u: UserRow) {
-  const usage = await c.env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM items WHERE owner_id = ? AND status = 'ready'`)
+  const usage = await c.env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM items WHERE owner_id = ? AND key_scope = 'vault' AND status = 'ready'`)
     .bind(u.id)
     .first<{ n: number; bytes: number }>();
   const canPublish = Boolean(await c.env.DB.prepare(`SELECT 1 FROM storage_accounts WHERE provider = 'internet-archive' AND enabled = 1 LIMIT 1`).first());
@@ -402,6 +402,7 @@ account.get('/notifications', async (c) => {
       .all<{ album_id: string; at: number; name: string }>(),
     c.env.DB.prepare(
       `SELECT ai.album_id, MAX(ai.added_at) AS at, COUNT(*) AS n, u.username AS name FROM album_items ai
+       JOIN items i ON i.id = ai.item_id AND i.key_scope = 'vault'
        JOIN album_members me ON me.album_id = ai.album_id AND me.user_id = ?
        JOIN users u ON u.id = ai.added_by
        WHERE ai.added_by != ? AND ai.added_at > ? GROUP BY ai.album_id, ai.added_by ORDER BY at DESC LIMIT 20`,

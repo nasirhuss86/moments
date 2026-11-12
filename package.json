@@ -12,6 +12,7 @@
     "test": "node --test",
     "test:api:security": "node worker/src/account-security.integration.mjs",
     "test:api:secrets": "node worker/src/secrets.integration.mjs",
+    "test:api:secure-documents": "node worker/src/secure-documents.integration.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
     "landing:gif": "node scripts/landing-gif.mjs",
@@ -36,6 +37,7 @@
     "react-router-dom": "^7.18.5",
     "reicon-react": "^1.2.6",
     "tailwindcss": "^4.3.4",
+    "tesseract.js": "^7.0.0",
     "zustand": "^5.0.16"
   },
   "devDependencies": {

@@ -27,8 +27,9 @@ export interface Parts {
 /** How the encrypted bytes of an item can be fetched (and which key opens them). */
 export type Access =
   | { type: 'own' }
+  | { type: 'secure' }
   | { type: 'album'; albumId: string }
-  | { type: 'share'; shareId: string; access: string | null; allowDownload: boolean };
+  | { type: 'share'; shareId: string; access: string | null; allowDownload: boolean; secure?: boolean; viewToken?: string | null; watermark?: boolean };
 
 /** Decrypted metadata stored (encrypted) with every item. */
 export interface ItemMeta {
@@ -111,6 +112,8 @@ export interface LibraryFile {
   folder: string;
   updatedAt: string;
   parts: Parts;
+  /** Key access context when the file is opened from a shared album. */
+  access?: Access;
   deletedAt?: string | null;
 }
 

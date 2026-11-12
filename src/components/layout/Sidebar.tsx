@@ -10,11 +10,14 @@ import { Logo } from '../ui/Logo';
 import { Avatar } from '../ui/Primitives';
 import { Button } from '../ui/Button';
 import { PrivacySheet } from './PrivacySheet';
+import { useSecureVault } from '../../services/secureVault';
 
 export function Sidebar() {
   const account = useSession((s) => s.account);
   const photos = useLibrary((s) => s.photos);
   const files = useLibrary((s) => s.files);
+  const vaultUnlocked = useSecureVault((s) => s.unlocked);
+  const expiringCount = useSecureVault((s) => s.expiringCount);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const used = photos.reduce((n, p) => n + p.bytes, 0) + files.reduce((n, f) => n + f.bytes, 0);
 
@@ -43,6 +46,7 @@ export function Sidebar() {
               <>
                 <Icon size={20} strokeWidth={isActive ? 2.2 : 1.9} className={isActive ? 'text-primary' : 'text-fg/75'} aria-hidden />
                 {label}
+                {label === 'Vault' && vaultUnlocked && expiringCount > 0 && <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">{expiringCount > 99 ? '99+' : expiringCount}</span>}
               </>
             )}
           </NavLink>

@@ -12,6 +12,7 @@ import { admin } from './routes/admin';
 import { apiV1 } from './routes/api_v1';
 import { automations } from './routes/automations';
 import { secrets } from './routes/secrets';
+import { secureDocuments } from './routes/secureDocuments';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -26,6 +27,7 @@ api.route('/', admin);
 api.route('/', apiV1);
 api.route('/', automations);
 api.route('/', secrets);
+api.route('/', secureDocuments);
 
 const app = new Hono<App>();
 app.route('/api', api);

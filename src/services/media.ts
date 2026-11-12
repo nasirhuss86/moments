@@ -4,6 +4,7 @@ import { ApiError } from './api';
 import { blobStore } from './blobStore';
 import { keyring } from './keyring';
 import { decryptBytes, randomToken } from './vault';
+import { registerSecureVaultClearer } from './secureVault';
 
 export type Variant = 'thumb' | 'preview' | 'orig';
 
@@ -26,8 +27,10 @@ export interface MediaProgress {
 
 function partUrl(t: Target, variant: Variant, part: number) {
   if (t.access.type === 'share') return `/api/public/shares/${t.access.shareId}/blob/${t.id}/${variant}/${part}`;
+  if (t.access.type === 'secure') return `/api/secure-documents/${t.id}/blob/${variant}/${part}`;
   return `/api/items/${t.id}/blob/${variant}/${part}`;
 }
+const isSecureAccess = (access: Target['access']) => access.type === 'secure' || (access.type === 'share' && access.secure === true);
 
 // Simple concurrency limiter so a fast scroll doesn't open hundreds of requests.
 let active = 0;
@@ -48,6 +51,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function fetchPart(t: Target, variant: Variant, part: number, signal?: AbortSignal, exclude: string[] = []): Promise<{ data: ArrayBuffer; replica: string | null }> {
   const headers: Record<string, string> = {};
   if (t.access.type === 'share' && t.access.access) headers['x-share-access'] = t.access.access;
+  if (t.access.type === 'share' && t.access.viewToken) headers['x-share-view'] = t.access.viewToken;
   if (exclude.length) headers['x-exclude-replicas'] = exclude.join(',');
   for (let attempt = 0; ; attempt++) {
     const res = await slot(() => fetch(partUrl(t, variant, part), { headers, credentials: 'same-origin', signal }));
@@ -137,7 +141,13 @@ const inflight = new Map<string, Promise<string>>();
 const listeners = new Map<string, Set<(url: string) => void>>();
 const loadingProgress = new Map<string, MediaProgress>();
 const progressListeners = new Map<string, Set<(progress: MediaProgress | null) => void>>();
-const cacheKey = (id: string, variant: Variant) => `${id}:${variant}`;
+const secureUrls = new Map<string, string>();
+const secureControllers = new Set<AbortController>();
+let secureMediaGeneration = 0;
+const cacheKey = (id: string, variant: Variant, access?: Target['access']) => {
+  const scope = access?.type === 'secure' ? 'secure' : access?.type === 'share' && access.secure ? `secure-share:${access.shareId}` : '';
+  return `${id}:${variant}${scope ? `:${scope}` : ''}`;
+};
 
 function reportLoadingProgress(k: string, progress: MediaProgress | null) {
   if (progress) loadingProgress.set(k, progress);
@@ -148,8 +158,9 @@ function reportLoadingProgress(k: string, progress: MediaProgress | null) {
 const MEMORY_LIMIT = 40;
 const lru: string[] = [];
 
-function remember(k: string, url: string, persistent: boolean) {
+function remember(k: string, url: string, persistent: boolean, secure = false) {
   urls.set(k, url);
+  if (secure) secureUrls.set(k, url);
   if (!persistent) {
     lru.push(k);
     while (lru.length > MEMORY_LIMIT) {
@@ -164,20 +175,23 @@ function remember(k: string, url: string, persistent: boolean) {
 
 /** Pre-fills the cache from local data (e.g. right after uploading). */
 export function seedMedia(id: string, variant: Variant, blob: Blob) {
-  const k = cacheKey(id, variant);
+  const secure = keyring.hasItem({ id, access: { type: 'secure' } });
+  const k = cacheKey(id, variant, secure ? { type: 'secure' } : undefined);
   if (urls.has(k)) return;
-  remember(k, URL.createObjectURL(blob), variant === 'thumb');
-  if (variant === 'thumb') void blobStore.put(k, blob);
+  remember(k, URL.createObjectURL(blob), !secure && variant === 'thumb', secure);
+  if (!secure && variant === 'thumb') void blobStore.put(k, blob);
 }
 
 export function mediaUrl(t: Target, variant: Variant): Promise<string> {
-  const k = cacheKey(t.id, variant);
+  const secure = isSecureAccess(t.access);
+  const k = cacheKey(t.id, variant, t.access);
+  const generation = secureMediaGeneration;
   const hit = urls.get(k);
   if (hit) return Promise.resolve(hit);
   let p = inflight.get(k);
   if (!p) {
     p = (async () => {
-      if (variant === 'thumb') {
+      if (variant === 'thumb' && !secure) {
         const cached = await blobStore.get(k);
         if (cached) {
           const u = URL.createObjectURL(cached);
@@ -185,12 +199,20 @@ export function mediaUrl(t: Target, variant: Variant): Promise<string> {
           return u;
         }
       }
-      const blob = await loadVariant(t, variant, (_fraction, progress) => {
-        if (progress) reportLoadingProgress(k, progress);
-      });
-      if (variant === 'thumb') void blobStore.put(k, blob);
+      const controller = secure ? new AbortController() : null;
+      if (controller) secureControllers.add(controller);
+      let blob: Blob;
+      try {
+        blob = await loadVariant(t, variant, (_fraction, progress) => {
+          if (progress) reportLoadingProgress(k, progress);
+        }, controller?.signal);
+      } finally {
+        if (controller) secureControllers.delete(controller);
+      }
+      if (secure && generation !== secureMediaGeneration) throw new DOMException('Secure Vault locked', 'AbortError');
+      if (variant === 'thumb' && !secure) void blobStore.put(k, blob);
       const u = URL.createObjectURL(blob);
-      remember(k, u, variant === 'thumb');
+      remember(k, u, !secure && variant === 'thumb', secure);
       reportLoadingProgress(k, null);
       return u;
     })().finally(() => {
@@ -202,13 +224,30 @@ export function mediaUrl(t: Target, variant: Variant): Promise<string> {
   return p;
 }
 
+registerSecureVaultClearer(() => {
+  secureMediaGeneration++;
+  for (const controller of secureControllers) controller.abort();
+  secureControllers.clear();
+  for (const [key, url] of secureUrls) {
+    URL.revokeObjectURL(url);
+    urls.delete(key);
+    listeners.get(key)?.forEach((listener) => listener(''));
+  }
+  secureUrls.clear();
+  for (let i = lru.length - 1; i >= 0; i--) if (!urls.has(lru[i])) lru.splice(i, 1);
+});
+
 export function cachedMediaUrl(id: string, variant: Variant) {
   return urls.get(cacheKey(id, variant)) ?? null;
 }
 
 export function clearMediaCache() {
+  secureMediaGeneration++;
+  for (const controller of secureControllers) controller.abort();
+  secureControllers.clear();
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls.clear();
+  secureUrls.clear();
   lru.length = 0;
   loadingProgress.clear();
   void blobStore.clear();
@@ -228,7 +267,7 @@ export function displayVariant(t: Target, want: Variant): Variant | null {
 /** React hook: object URL of a decrypted variant, or null while it loads. */
 export function useMediaUrl(t: Target | null | undefined, want: Variant): { url: string | null; error: string | null; progress: MediaProgress | null } {
   const variant = t ? displayVariant(t, want) : null;
-  const k = t && variant ? cacheKey(t.id, variant) : '';
+  const k = t && variant ? cacheKey(t.id, variant, t.access) : '';
   const [state, setState] = useState<{ k: string; url: string | null; error: string | null; progress: MediaProgress | null }>(() => ({ k, url: k ? (urls.get(k) ?? null) : null, error: null, progress: k ? (loadingProgress.get(k) ?? null) : null }));
 
   useEffect(() => {

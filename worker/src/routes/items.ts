@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '../lib';
-import { maintenanceRound, markReplica, pendingWork, processPurgeQueue, purgeStatements, randomId, readReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
+import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, readReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
 
 export const VARIANTS = ['thumb', 'preview', 'orig'] as const;
 type Variant = (typeof VARIANTS)[number];
@@ -20,10 +20,12 @@ interface ItemRow {
   deleted_at: number | null;
   created_at: number;
   updated_at: number;
+  key_scope: 'vault' | 'secure';
 }
 
 export const itemJson = (r: ItemRow) => ({
   id: r.id,
+  keyScope: r.key_scope,
   kind: r.kind,
   encMeta: r.enc_meta,
   wrappedKey: r.wrapped_key,
@@ -39,6 +41,12 @@ export const itemJson = (r: ItemRow) => ({
 
 async function ownItem(c: Ctx, id: string) {
   const row = await c.env.DB.prepare(`SELECT * FROM items WHERE id = ? AND owner_id = ?`).bind(id, c.get('userId')).first<ItemRow>();
+  if (!row) fail(404, 'Item not found');
+  return row!;
+}
+
+async function ownVaultItem(c: Ctx, id: string) {
+  const row = await c.env.DB.prepare(`SELECT * FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault'`).bind(id, c.get('userId')).first<ItemRow>();
   if (!row) fail(404, 'Item not found');
   return row!;
 }
@@ -91,7 +99,7 @@ export async function streamBlob(c: Ctx, itemId: string, variant: string, part: 
 async function canRead(c: Ctx, itemId: string) {
   const userId = c.get('userId');
   const row = await c.env.DB.prepare(
-    `SELECT 1 FROM items i WHERE i.id = ?1 AND (i.owner_id = ?2 OR EXISTS (
+    `SELECT 1 FROM items i WHERE i.id = ?1 AND i.key_scope = 'vault' AND (i.owner_id = ?2 OR EXISTS (
        SELECT 1 FROM album_items ai JOIN album_members m ON m.album_id = ai.album_id
        WHERE ai.item_id = i.id AND m.user_id = ?2))`,
   )
@@ -109,7 +117,7 @@ items.get('/items', async (c) => {
   const limit = Math.min(1000, Number(c.req.query('limit')) || 500);
   const [t, id] = cursor ? cursor.split(':') : ['0', ''];
   const rows = await c.env.DB.prepare(
-    `SELECT * FROM items WHERE owner_id = ? AND (created_at > ? OR (created_at = ? AND id > ?))
+    `SELECT * FROM items WHERE owner_id = ? AND key_scope = 'vault' AND (created_at > ? OR (created_at = ? AND id > ?))
      ORDER BY created_at, id LIMIT ?`,
   )
     .bind(c.get('userId'), Number(t), Number(t), id, limit)
@@ -126,12 +134,12 @@ items.get('/items/changes', async (c) => {
   const updatedAt = Number(time) || 0;
   const rows = id
     ? await c.env.DB.prepare(
-        'SELECT * FROM items WHERE owner_id = ? AND (updated_at > ? OR (updated_at = ? AND id > ?)) ORDER BY updated_at, id LIMIT ?',
+        `SELECT * FROM items WHERE owner_id = ? AND key_scope = 'vault' AND (updated_at > ? OR (updated_at = ? AND id > ?)) ORDER BY updated_at, id LIMIT ?`,
       )
         .bind(c.get('userId'), updatedAt, updatedAt, id, limit)
         .all<ItemRow>()
     : await c.env.DB.prepare(
-        'SELECT * FROM items WHERE owner_id = ? AND updated_at >= ? ORDER BY updated_at, id LIMIT ?',
+        `SELECT * FROM items WHERE owner_id = ? AND key_scope = 'vault' AND updated_at >= ? ORDER BY updated_at, id LIMIT ?`,
       )
         .bind(c.get('userId'), updatedAt, limit)
         .all<ItemRow>();
@@ -148,7 +156,7 @@ items.post('/items', async (c) => {
   const t = now();
   const duplicates = b.contentHash
     ? (
-        await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND content_hash = ? AND deleted_at IS NULL AND status = 'ready'`)
+        await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND key_scope = 'vault' AND content_hash = ? AND deleted_at IS NULL AND status = 'ready'`)
           .bind(c.get('userId'), b.contentHash)
           .all<{ id: string }>()
       ).results.map((r) => r.id)
@@ -167,7 +175,7 @@ items.post('/items/check-hashes', async (c) => {
   const list = (hashes ?? []).slice(0, 500);
   if (!list.length) return c.json({ found: {} });
   const rows = await c.env.DB.prepare(
-    `SELECT id, content_hash FROM items WHERE owner_id = ? AND deleted_at IS NULL AND status = 'ready' AND content_hash IN (${list.map(() => '?').join(',')})`,
+    `SELECT id, content_hash FROM items WHERE owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL AND status = 'ready' AND content_hash IN (${list.map(() => '?').join(',')})`,
   )
     .bind(c.get('userId'), ...list)
     .all<{ id: string; content_hash: string }>();
@@ -187,7 +195,7 @@ items.get('/items/processing', async (c) => {
             SUM(EXISTS (SELECT 1 FROM replicas r WHERE r.item_id = b.item_id AND r.variant = b.variant AND r.part = b.part AND r.status = 'ok' AND r.confirmed = 1)) AS confirmed_count,
             MIN(b.stored_at) AS since
      FROM blobs b JOIN items i ON i.id = b.item_id
-     WHERE i.owner_id = ? AND i.deleted_at IS NULL
+     WHERE i.owner_id = ? AND i.key_scope = 'vault' AND i.deleted_at IS NULL
      GROUP BY b.item_id HAVING confirmed_count < total ORDER BY since DESC LIMIT 500`,
   )
     .bind(userId)
@@ -204,9 +212,8 @@ items.get('/items/processing', async (c) => {
 
 /** Runs one round of background work (deletions, relocation, repair). The app calls it while open. */
 items.post('/items/maintenance/tick', async (c) => {
-  const before = await pendingWork(c.env);
-  if (!before.purge && !before.repair && !before.relocate) return c.json({ remaining: before });
-  return c.json(await maintenanceRound(c.env));
+  await maintenanceRound(c.env);
+  return c.json({ remaining: await pendingWorkForOwner(c.env, c.get('userId')) });
 });
 
 /** The browser reports a copy that failed to decrypt; it gets re-created from a healthy one. */
@@ -220,7 +227,7 @@ items.post('/items/:id/corrupt', async (c) => {
 });
 
 items.get('/items/:id/parts', async (c) => {
-  await ownItem(c, c.req.param('id'));
+  await ownVaultItem(c, c.req.param('id'));
   const rows = await c.env.DB.prepare(`SELECT variant, part FROM blobs WHERE item_id = ?`).bind(c.req.param('id')).all<{ variant: string; part: number }>();
   return c.json({ parts: rows.results.map((r) => `${r.variant}:${r.part}`) });
 });
@@ -255,7 +262,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
     if (landed.length) {
       await c.env.DB.batch(
         landed.map((x) =>
-          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now(), data.byteLength),
+          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now(), data.byteLength, item.id, item.owner_id, item.key_scope),
         ),
       );
     }
@@ -293,8 +300,9 @@ items.post('/items/:id/complete', async (c) => {
   const expected = parts.thumb + parts.preview + parts.orig;
   const have = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM blobs WHERE item_id = ?`).bind(item.id).first<{ n: number }>();
   if ((have?.n ?? 0) < expected) fail(409, `Missing parts (${have?.n ?? 0}/${expected})`);
-  await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ?`).bind(now(), item.id).run();
-  return c.json({ ok: true });
+  const updatedAt = now();
+  await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ?`).bind(updatedAt, item.id).run();
+  return c.json({ ok: true, updatedAt });
 });
 
 items.get('/items/:id/blob/:variant/:part', async (c) => {
@@ -304,7 +312,7 @@ items.get('/items/:id/blob/:variant/:part', async (c) => {
 });
 
 items.patch('/items/:id', async (c) => {
-  const item = await ownItem(c, c.req.param('id'));
+  const item = await ownVaultItem(c, c.req.param('id'));
   const b = await body<{ favorite?: boolean; encMeta?: string; deleted?: boolean }>(c);
   await c.env.DB.prepare(
     `UPDATE items SET favorite = ?, enc_meta = ?, deleted_at = ?, updated_at = ? WHERE id = ?`,
@@ -328,10 +336,10 @@ items.post('/items/batch', async (c) => {
   const marks = ids.map(() => '?').join(',');
   const t = now();
   if (b.favorite !== undefined) {
-    await c.env.DB.prepare(`UPDATE items SET favorite = ?, updated_at = ? WHERE owner_id = ? AND id IN (${marks})`).bind(b.favorite ? 1 : 0, t, c.get('userId'), ...ids).run();
+    await c.env.DB.prepare(`UPDATE items SET favorite = ?, updated_at = ? WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${marks})`).bind(b.favorite ? 1 : 0, t, c.get('userId'), ...ids).run();
   }
   if (b.deleted !== undefined) {
-    await c.env.DB.prepare(`UPDATE items SET deleted_at = ?, updated_at = ? WHERE owner_id = ? AND id IN (${marks})`).bind(b.deleted ? t : null, t, c.get('userId'), ...ids).run();
+    await c.env.DB.prepare(`UPDATE items SET deleted_at = ?, updated_at = ? WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${marks})`).bind(b.deleted ? t : null, t, c.get('userId'), ...ids).run();
   }
   return c.json({ ok: true });
 });
@@ -341,7 +349,7 @@ items.post('/items/purge', async (c) => {
   const { ids } = await body<{ ids: string[] }>(c);
   const list = (ids ?? []).slice(0, 500);
   if (!list.length) return c.json({ ok: true });
-  const rows = await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND id IN (${list.map(() => '?').join(',')})`)
+  const rows = await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${list.map(() => '?').join(',')})`)
     .bind(c.get('userId'), ...list)
     .all<{ id: string }>();
   await purgeItems(c, rows.results.map((r) => r.id));

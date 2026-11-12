@@ -11,6 +11,7 @@ import { randomToken } from '../../services/vault';
 import { SecretDetailSheet, type DecryptedSecret } from './SecretDetailSheet';
 import { createEmptySecret, SecretEditorSheet } from './SecretEditorSheet';
 import { SecretExportSheet, SecretImportSheet } from './SecretTransfers';
+import { SecureDocuments } from './SecureDocuments';
 
 export type SecureVaultTab = 'Passwords' | 'Documents' | 'Health';
 const TYPE_OPTIONS: Array<[SecretKind, string, AppIcon]> = [
@@ -161,7 +162,7 @@ export function PasswordManager({ activeTab }: { activeTab: SecureVaultTab }) {
   };
   const copyDone = () => toast('Copied. Moments will try to clear the clipboard in 30 seconds.');
 
-  if (activeTab === 'Documents') return <section className="mt-8 rounded-[24px] border border-line bg-surface p-6 sm:p-8"><div className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-2xl bg-primary-soft text-primary"><FileText size={20} /></span><div><h2 className="text-[18px] font-bold text-fg">Confidential documents</h2><p className="text-[13px] text-muted">The document manager is the next Secure Vault phase.</p></div></div></section>;
+  if (activeTab === 'Documents') return <SecureDocuments />;
 
   if (activeTab === 'Health') return <HealthPanel rows={rows} onSelect={(row) => selectRow(row)} />;
 

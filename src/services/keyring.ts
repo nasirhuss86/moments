@@ -8,7 +8,7 @@ import type { Access, Photo } from '../types';
 const itemKeys = new Map<string, CryptoKey>();
 const albumKeys = new Map<string, CryptoKey>();
 
-export const scopeOf = (a: Access) => (a.type === 'own' ? 'own' : a.type === 'album' ? `album:${a.albumId}` : `share:${a.shareId}`);
+export const scopeOf = (a: Access) => (a.type === 'own' ? 'own' : a.type === 'secure' ? 'secure' : a.type === 'album' ? `album:${a.albumId}` : `share:${a.shareId}`);
 
 export const keyring = {
   setItem(access: Access, id: string, key: CryptoKey) {
@@ -21,6 +21,9 @@ export const keyring = {
   },
   hasItem(photo: Pick<Photo, 'id' | 'access'>) {
     return itemKeys.has(`${scopeOf(photo.access)}|${photo.id}`) || itemKeys.has(`own|${photo.id}`);
+  },
+  deleteItem(access: Access, id: string) {
+    itemKeys.delete(`${scopeOf(access)}|${id}`);
   },
   setAlbum(id: string, key: CryptoKey) {
     albumKeys.set(id, key);
@@ -36,5 +39,8 @@ export const keyring = {
   clear() {
     itemKeys.clear();
     albumKeys.clear();
+  },
+  clearSecure() {
+    for (const key of itemKeys.keys()) if (key.startsWith('secure|')) itemKeys.delete(key);
   },
 };

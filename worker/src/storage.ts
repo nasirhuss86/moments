@@ -332,14 +332,14 @@ export async function release(env: Env, container: string, size: number) {
   await env.DB.prepare(`UPDATE storage_items SET file_count = MAX(0, file_count - 1), bytes = MAX(0, bytes - ?) WHERE identifier = ?`).bind(size, container).run();
 }
 
-async function discardWrittenObject(env: Env, account: StorageAccount, container: string, path: string, size: number) {
+async function discardWrittenObject(env: Env, account: StorageAccount, container: string, path: string, size: number, item?: { id: string; ownerId: string; keyScope: 'vault' | 'secure' }) {
   try {
     await providerFor(env, account).delete(container, path);
     await release(env, container, size);
   } catch {
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(container, path, account.provider, account.id, Date.now(), size).run().catch(() => {});
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(container, path, account.provider, account.id, Date.now(), size, item?.id ?? null, item?.ownerId ?? null, item?.keyScope ?? null).run().catch(() => {});
   }
 }
 
@@ -422,7 +422,7 @@ export async function verifyReplicas(env: Env, ownerId: string | null, limit = 2
   const accounts = new Map((await loadAccounts(env, true)).map((a) => [a.id, a]));
   const rows = await env.DB.prepare(
     `SELECT r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path FROM replicas r
-     ${ownerId ? 'JOIN items i ON i.id = r.item_id AND i.owner_id = ?' : ''}
+     ${ownerId ? "JOIN items i ON i.id = r.item_id AND i.owner_id = ? AND i.key_scope = 'vault'" : ''}
      WHERE r.confirmed = 0 AND r.status = 'ok' ORDER BY r.stored_at LIMIT ?`,
   )
     .bind(...(ownerId ? [ownerId, limit] : [limit]))
@@ -457,13 +457,13 @@ export async function repairReplicas(env: Env, limit = 6) {
   const accounts = new Map((await loadAccounts(env)).map((a) => [a.id, a]));
   const s = await getSettings(env);
   const todo = await env.DB.prepare(
-    `SELECT r.item_id, r.variant, r.part, r.account_id, r.status, r.storage_item, r.path, b.size, b.sha256, i.owner_id
+    `SELECT r.item_id, r.variant, r.part, r.account_id, r.status, r.storage_item, r.path, b.size, b.sha256, i.owner_id, i.key_scope
      FROM replicas r JOIN items i ON i.id = r.item_id
      JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
      WHERE r.status IN ('pending', 'corrupt') ORDER BY r.status = 'corrupt' DESC, r.stored_at LIMIT ?`,
   )
     .bind(limit)
-    .all<{ item_id: string; variant: string; part: number; account_id: string; status: string; storage_item: string | null; path: string | null; size: number; sha256: string | null; owner_id: string }>();
+    .all<{ item_id: string; variant: string; part: number; account_id: string; status: string; storage_item: string | null; path: string | null; size: number; sha256: string | null; owner_id: string; key_scope: 'vault' | 'secure' }>();
 
   let repaired = 0;
   let failed = 0;
@@ -500,7 +500,7 @@ export async function repairReplicas(env: Env, limit = 6) {
       // The bad copy is deleted from storage.
       if (t.status === 'corrupt' && t.storage_item && t.path) {
         stmts.push(
-          env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size) VALUES (?, ?, ?, ?, ?, ?)`).bind(t.storage_item, t.path, target.provider, target.id, Date.now(), t.size),
+          env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(t.storage_item, t.path, target.provider, target.id, Date.now(), t.size, t.item_id, t.owner_id, t.key_scope),
         );
       }
       await env.DB.batch(stmts);
@@ -521,14 +521,14 @@ export async function relocateBatch(env: Env, limit = 4) {
   const accounts = new Map((await loadAccounts(env, true)).map((a) => [a.id, a]));
   const s = await getSettings(env);
   const rows = await env.DB.prepare(
-    `SELECT r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path, b.size, i.owner_id
+    `SELECT r.item_id, r.variant, r.part, r.account_id, r.storage_item, r.path, b.size, i.owner_id, i.key_scope
      FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item
      JOIN items i ON i.id = r.item_id
      JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
      WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id) LIMIT ?`,
   )
     .bind(limit)
-    .all<{ item_id: string; variant: string; part: number; account_id: string; storage_item: string; path: string; size: number; owner_id: string }>();
+    .all<{ item_id: string; variant: string; part: number; account_id: string; storage_item: string; path: string; size: number; owner_id: string; key_scope: 'vault' | 'secure' }>();
   let moved = 0;
   for (const r of rows.results) {
     const a = accounts.get(r.account_id);
@@ -553,14 +553,14 @@ export async function relocateBatch(env: Env, limit = 4) {
            AND EXISTS (SELECT 1 FROM replicas WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ? AND storage_item = ? AND path = ? AND status = 'ok')`,
         ).bind(destination, path, r.item_id, r.variant, r.part, r.storage_item, r.path, r.item_id, r.variant, r.part, r.account_id, destination, path),
         env.DB.prepare(
-          `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size)
-           SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (
+          `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (
              SELECT 1 FROM replicas WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ? AND storage_item = ? AND path = ? AND status = 'ok'
            )`,
-        ).bind(r.storage_item, r.path, a.provider, a.id, Date.now(), data.byteLength, r.item_id, r.variant, r.part, r.account_id, destination, path),
+        ).bind(r.storage_item, r.path, a.provider, a.id, Date.now(), data.byteLength, r.item_id, r.owner_id, r.key_scope, r.item_id, r.variant, r.part, r.account_id, destination, path),
       ]);
       if (!updated[0].meta.changes) {
-        await discardWrittenObject(env, a, destination, path, data.byteLength);
+        await discardWrittenObject(env, a, destination, path, data.byteLength, { id: r.item_id, ownerId: r.owner_id, keyScope: r.key_scope });
         destination = null;
         destinationPath = null;
         continue;
@@ -570,7 +570,7 @@ export async function relocateBatch(env: Env, limit = 4) {
       moved++;
     } catch {
       if (destination && destinationPath) {
-        await discardWrittenObject(env, a, destination, destinationPath, r.size);
+        await discardWrittenObject(env, a, destination, destinationPath, r.size, { id: r.item_id, ownerId: r.owner_id, keyScope: r.key_scope });
       }
       /* retried next round */
     }
@@ -590,6 +590,17 @@ export async function pendingWork(env: Env) {
     env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas WHERE status IN ('pending', 'corrupt')`).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item JOIN items i ON i.id = r.item_id
        WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`).first<{ n: number }>(),
+  ]);
+  return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: relocate?.n ?? 0 };
+}
+
+/** Counts regular-library maintenance work for one owner, never secure-vault state. */
+export async function pendingWorkForOwner(env: Env, ownerId: string) {
+  const [purge, repair, relocate] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM purge_queue WHERE owner_id = ? AND key_scope = 'vault'`).bind(ownerId).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN items i ON i.id = r.item_id WHERE i.owner_id = ? AND i.key_scope = 'vault' AND r.status IN ('pending', 'corrupt')`).bind(ownerId).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item JOIN items i ON i.id = r.item_id
+      WHERE i.owner_id = ? AND i.key_scope = 'vault' AND r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`).bind(ownerId).first<{ n: number }>(),
   ]);
   return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: relocate?.n ?? 0 };
 }
@@ -644,8 +655,9 @@ export function purgeStatements(env: Env, ids: string[]) {
   const marks = ids.map(() => '?').join(',');
   return [
     env.DB.prepare(
-      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size)
-       SELECT r.storage_item, r.path, a.provider, r.account_id, ?, b.size FROM replicas r
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope)
+       SELECT r.storage_item, r.path, a.provider, r.account_id, ?, b.size, i.id, i.owner_id, i.key_scope FROM replicas r
+       JOIN items i ON i.id = r.item_id
        JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
        JOIN storage_accounts a ON a.id = r.account_id
        WHERE r.item_id IN (${marks}) AND r.storage_item IS NOT NULL`,

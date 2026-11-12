@@ -10,7 +10,7 @@ albums.get('/albums', async (c) => {
             o.username AS owner_name,
             (SELECT COUNT(*) FROM album_members x WHERE x.album_id = a.id) AS member_count,
             (SELECT COUNT(*) FROM album_items ai JOIN items i ON i.id = ai.item_id
-               WHERE ai.album_id = a.id AND i.status = 'ready' AND i.deleted_at IS NULL) AS item_count
+               WHERE ai.album_id = a.id AND i.key_scope = 'vault' AND i.status = 'ready' AND i.deleted_at IS NULL) AS item_count
      FROM albums a
      JOIN album_members m ON m.album_id = a.id AND m.user_id = ?
      JOIN users o ON o.id = a.owner_id
@@ -27,7 +27,7 @@ albums.get('/albums', async (c) => {
        JOIN items i ON i.id = ai.item_id
        JOIN albums a ON a.id = ai.album_id
        JOIN album_members m ON m.album_id = a.id AND m.user_id = ?
-       WHERE i.status = 'ready' AND i.deleted_at IS NULL AND i.kind != 'file'
+       WHERE i.key_scope = 'vault' AND i.status = 'ready' AND i.deleted_at IS NULL AND i.kind != 'file'
      ) WHERE rn = 1`,
   )
     .bind(c.get('userId'))
@@ -78,7 +78,7 @@ albums.get('/albums/:id', async (c) => {
     c.env.DB.prepare(
       `SELECT i.id, i.kind, i.enc_meta, i.size, i.parts, i.owner_id, i.created_at, i.favorite, ai.wrapped_item_key, ai.added_by, ai.added_at, u.username AS added_by_name
        FROM album_items ai JOIN items i ON i.id = ai.item_id JOIN users u ON u.id = ai.added_by
-       WHERE ai.album_id = ? AND i.status = 'ready' AND i.deleted_at IS NULL ORDER BY ai.added_at`,
+       WHERE ai.album_id = ? AND i.key_scope = 'vault' AND i.status = 'ready' AND i.deleted_at IS NULL ORDER BY ai.added_at`,
     )
       .bind(id)
       .all<Record<string, unknown>>(),
@@ -144,9 +144,10 @@ albums.post('/albums/:id/items', async (c) => {
   const { items } = await body<{ items: { itemId: string; wrappedItemKey: string }[] }>(c);
   const list = (items ?? []).slice(0, 1000);
   if (!list.length) return c.json({ ok: true, added: 0 });
-  const owned = await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND status = 'ready' AND id IN (${list.map(() => '?').join(',')})`)
+  const owned = await c.env.DB.prepare(`SELECT id FROM items WHERE owner_id = ? AND key_scope = 'vault' AND status = 'ready' AND id IN (${list.map(() => '?').join(',')})`)
     .bind(c.get('userId'), ...list.map((i) => i.itemId))
     .all<{ id: string }>();
+  if (owned.results.length !== list.length) fail(403, 'Secure documents cannot be added to albums');
   const ok = new Set(owned.results.map((r) => r.id));
   const t = now();
   const stmts = list

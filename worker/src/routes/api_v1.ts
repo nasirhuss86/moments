@@ -220,7 +220,7 @@ apiV1.get('/v1/media/:id', async (c) => {
 
   // Load item record
   const item = await c.env.DB.prepare(
-    `SELECT * FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`
+    `SELECT * FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`
   )
     .bind(itemId, record.user_id)
     .first<{
@@ -431,7 +431,7 @@ apiV1.post('/v1/uploads/init', async (c) => {
 async function putApiUploadPart(c: Ctx, variant: 'orig' | 'thumb' | 'preview', part: number) {
   const { record } = await authenticateApiKey(c, 'write');
   const itemId = c.req.param('id');
-  const item = await c.env.DB.prepare(`SELECT parts, status, owner_id FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`)
+  const item = await c.env.DB.prepare(`SELECT parts, status, owner_id FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`)
     .bind(itemId, record.user_id).first<{ parts: string; status: string; owner_id: string }>();
   if (!item || item.status !== 'uploading') fail(404, 'Upload not found');
   const expected = Number((JSON.parse(item.parts) as { orig?: number; thumb?: number; preview?: number })[variant] || 0);
@@ -479,7 +479,7 @@ apiV1.put('/v1/uploads/:id/:variant/:part', (c) => {
 apiV1.get('/v1/uploads/:id/parts', async (c) => {
   const { record } = await authenticateApiKey(c, 'write');
   const itemId = c.req.param('id');
-  const item = await c.env.DB.prepare(`SELECT status, parts FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`)
+  const item = await c.env.DB.prepare(`SELECT status, parts FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`)
     .bind(itemId, record.user_id).first<{ status: string; parts: string }>();
   if (!item) fail(404, 'Upload not found');
   const rows = await c.env.DB.prepare(`SELECT variant, part FROM blobs WHERE item_id = ? ORDER BY part`)
@@ -492,7 +492,7 @@ apiV1.get('/v1/uploads/:id/parts', async (c) => {
 apiV1.post('/v1/uploads/:id/complete', async (c) => {
   const { record } = await authenticateApiKey(c, 'write');
   const itemId = c.req.param('id');
-  const item = await c.env.DB.prepare(`SELECT parts, status FROM items WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`)
+  const item = await c.env.DB.prepare(`SELECT parts, status FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`)
     .bind(itemId, record.user_id).first<{ parts: string; status: string }>();
   if (!item) fail(404, 'Upload not found');
   if (item.status === 'ready') return c.json({ ok: true, id: itemId });
@@ -505,7 +505,7 @@ apiV1.post('/v1/uploads/:id/complete', async (c) => {
     const uploaded = counts.get(variant) || 0;
     if (uploaded !== wanted) fail(409, `Missing upload parts for ${variant} (${uploaded}/${wanted})`);
   }
-  await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ? AND owner_id = ?`)
+  await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ? AND owner_id = ? AND key_scope = 'vault'`)
     .bind(now(), itemId, record.user_id).run();
   return c.json({ ok: true, id: itemId });
 });
@@ -667,7 +667,7 @@ apiV1.get('/v1/items', async (c) => {
 
   const rows = await c.env.DB.prepare(
     `SELECT id, kind, size, created_at, enc_meta, wrapped_key FROM items
-     WHERE owner_id = ? AND status = 'ready' AND deleted_at IS NULL
+     WHERE owner_id = ? AND key_scope = 'vault' AND status = 'ready' AND deleted_at IS NULL
      ${kind ? 'AND kind = ?' : ''}
      ORDER BY created_at DESC LIMIT ?`
   )

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Clock, Download, KeyRound, Link2Off, Loader2, Lock, Play } from '../components/ui/icons';
+import { Clock, Download, FileText, KeyRound, Link2Off, Loader2, Lock, Play } from '../components/ui/icons';
 import { openShare, shareStatus, type OpenedShare, type ShareStatus } from '../services/share';
 import { downloadZip } from '../services/zip';
 import { useUi } from '../stores/ui';
@@ -12,6 +12,7 @@ import { PhotoFeed } from '../components/gallery/PhotoFeed';
 import { PhotoViewer } from '../components/photo-viewer/PhotoViewer';
 import { Slideshow } from '../components/photo-viewer/Slideshow';
 import { Toaster } from '../components/ui/Toaster';
+import { FilePreview } from '../components/files/FilePreview';
 
 /** A shared link, opened by anyone (no account). Everything is decrypted in this browser. */
 export default function SharePublic() {
@@ -25,6 +26,7 @@ export default function SharePublic() {
   const [zipProgress, setZipProgress] = useState<string | null>(null);
   const setViewerSource = useUi((s) => s.setViewerSource);
   const startSlideshow = useUi((s) => s.startSlideshow);
+  const openFilePreview = useUi((s) => s.openFilePreview);
 
   const open = async (pw: string | null, st: ShareStatus) => {
     setBusy(true);
@@ -82,6 +84,7 @@ export default function SharePublic() {
       <main className="mx-auto max-w-[1600px] px-4 pb-16 sm:px-6 lg:px-8">{children}</main>
       <PhotoViewer />
       <Slideshow />
+      <FilePreview />
       <Toaster />
     </div>
   );
@@ -100,8 +103,8 @@ export default function SharePublic() {
     return shell(
       <EmptyState
         icon={status.status === 'expired' ? Clock : Link2Off}
-        title={status.status === 'expired' ? 'This link has expired' : 'This link has been turned off'}
-        description="Ask the person who shared it for a new link."
+        title={status.status === 'expired' ? 'This link has expired' : status.status === 'consumed' ? 'This one-time link has been used' : 'This link has been turned off'}
+        description={status.status === 'consumed' ? 'The owner set this document link to open once. Ask them for a new link if you still need access.' : 'Ask the person who shared it for a new link.'}
       />,
     );
   }
@@ -137,6 +140,7 @@ export default function SharePublic() {
   }
 
   const stills = share.photos.filter((p) => !p.isVideo);
+  const itemCount = share.photos.length + share.files.length;
   return shell(
     <>
       <div className="flex flex-col gap-4 pb-6 pt-6 sm:flex-row sm:items-end sm:justify-between lg:pt-10">
@@ -144,7 +148,7 @@ export default function SharePublic() {
           <p className="text-[13px] font-semibold text-primary">Shared by {share.ownerName}</p>
           <h1 className="mt-1 truncate text-[30px] font-extrabold leading-tight tracking-[-0.035em] text-fg lg:text-[38px]">{share.title}</h1>
           <p className="mt-1.5 text-[14px] text-muted">
-            {pluralize(share.photos.length, 'item')}
+            {pluralize(itemCount, 'item')}
             {share.expiresAt ? ` · Link expires ${formatDate(new Date(share.expiresAt).toISOString())}` : ''}
           </p>
         </div>
@@ -161,7 +165,10 @@ export default function SharePublic() {
           )}
         </div>
       </div>
-      <PhotoFeed photos={share.photos} groupBy="none" layout="mosaic" empty={<EmptyState icon={Link2Off} title="Nothing here yet" description="The owner hasn’t added photos to this link." />} />
+      {share.files.length > 0 && <section className="mb-5 rounded-[22px] border border-line bg-surface p-4 sm:p-5"><h2 className="text-[15px] font-semibold text-fg">Shared documents</h2><div className="mt-3 divide-y divide-line">{share.files.map((file, index) => <div key={file.id} className="flex min-w-0 items-center gap-3 py-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><FileText size={19} /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-fg">{file.name}</p><p className="mt-0.5 text-xs text-muted">{file.mimeType} · {file.bytes.toLocaleString()} bytes</p></div><Button size="sm" variant="primary" onClick={() => openFilePreview(share.files, index)}>Open</Button></div>)}</div></section>}
+      {share.photos.length > 0 && <PhotoFeed photos={share.photos} groupBy="none" layout="mosaic" empty={<EmptyState icon={Link2Off} title="Nothing here yet" description="The owner hasn’t added photos to this link." />} />}
+      {itemCount === 0 && <EmptyState icon={Link2Off} title="Nothing here yet" description="The owner hasn’t added items to this link." />}
+      {share.watermark && <div aria-hidden className="pointer-events-none fixed inset-0 z-[65] grid select-none grid-cols-2 gap-y-32 overflow-hidden opacity-[0.12] sm:grid-cols-3">{Array.from({ length: 12 }, (_, index) => <span key={index} className="rotate-[-28deg] self-center whitespace-nowrap text-[13px] font-semibold tracking-wide text-fg">Shared by @{share.ownerName} · {formatDate(new Date().toISOString())}</span>)}</div>}
     </>,
   );
 }

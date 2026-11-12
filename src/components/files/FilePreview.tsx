@@ -8,6 +8,7 @@ import { saveBlob } from '../../utils/download';
 import { formatBytes, formatDate } from '../../utils/format';
 import type { LibraryFile } from '../../types';
 import { IconButton, Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/Dialogs';
 import { FileBadge } from './fileIcons';
 import {
   AudioView,
@@ -85,9 +86,17 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [downloadConfirm, setDownloadConfirm] = useState(false);
   // Opening a file inside an archive pushes onto this stack.
   const [nested, setNested] = useState<{ name: string; blob: Blob }[]>([]);
   useScrollLock(true);
+
+  useEffect(() => {
+    if (file.access?.type !== 'secure') return;
+    const onLock = () => close();
+    window.addEventListener('secure-vault-lock', onLock);
+    return () => window.removeEventListener('secure-vault-lock', onLock);
+  }, [file.access, close]);
 
   const large = file.bytes > LARGE;
 
@@ -102,11 +111,11 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
   useEffect(() => {
     if (large && !confirmed) return;
     const ctl = new AbortController();
-    void loadVariant({ id: file.id, access: { type: 'own' }, parts: file.parts, mimeType: file.mimeType }, 'orig', setProgress, ctl.signal)
+    void loadVariant({ id: file.id, access: file.access ?? { type: 'own' }, parts: file.parts, mimeType: file.mimeType }, 'orig', setProgress, ctl.signal)
       .then(setBlob)
       .catch((e) => (e as Error).name !== 'AbortError' && setError((e as Error).message));
     return () => ctl.abort();
-  }, [file.id, file.parts, file.mimeType, large, confirmed]);
+  }, [file.id, file.parts, file.mimeType, file.access, large, confirmed]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,6 +135,8 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
   const top = nested[nested.length - 1];
   const name = top?.name ?? file.name;
   const shown = top?.blob ?? blob;
+  const canDownload = file.access?.type !== 'share' || file.access.allowDownload;
+  const requiresDownloadConfirm = file.access?.type === 'secure' || (file.access?.type === 'share' && file.access.secure);
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Preview of ${name}`} className="anim-fade-in fixed inset-0 z-[72] flex flex-col bg-[color-mix(in_srgb,var(--bg)_92%,black)] backdrop-blur-xl">
@@ -150,7 +161,11 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
             <IconButton icon={ChevronRight} label="Next file" size="md" disabled={index === files.length - 1} onClick={() => setIndex((i) => i + 1)} />
           </div>
         )}
-        <IconButton icon={Download} label="Download" size="md" disabled={!shown} onClick={() => shown && saveBlob(shown, name)} />
+        {canDownload && <IconButton icon={Download} label="Download" size="md" disabled={!shown} onClick={() => {
+          if (!shown) return;
+          if (requiresDownloadConfirm) setDownloadConfirm(true);
+          else saveBlob(shown, name);
+        }} />}
         <IconButton icon={X} label="Close preview" size="md" onClick={close} />
       </header>
 
@@ -181,6 +196,14 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={downloadConfirm}
+        onClose={() => setDownloadConfirm(false)}
+        onConfirm={() => shown && saveBlob(shown, name)}
+        title="Download decrypted document?"
+        description="This saves a readable copy to this device. Make sure it is stored somewhere private."
+        confirmLabel="Download"
+      />
     </div>
   );
 }

@@ -1,13 +1,16 @@
 import { create } from 'zustand';
 import { get, post } from './api';
 import { derivePasswordKeys, importAes, randomBytes, unwrapRaw, wrapRaw } from './vault';
+import { keyring } from './keyring';
 
 interface SecureVaultState {
   userId: string | null;
   key: CryptoKey | null;
   unlocked: boolean;
+  expiringCount: number;
   unlock: (userId: string, key: CryptoKey) => void;
   lock: () => void;
+  setExpiringCount: (count: number) => void;
 }
 
 let pendingClipboard: { value: string; timer: number } | null = null;
@@ -33,6 +36,7 @@ function clearSensitiveMemory() {
   for (const clear of clearers) {
     try { clear(); } catch { /* A component cleanup must not prevent the rest of the vault from locking. */ }
   }
+  keyring.clearSecure();
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('secure-vault-lock'));
 }
 
@@ -40,11 +44,13 @@ export const useSecureVault = create<SecureVaultState>()((set) => ({
   userId: null,
   key: null,
   unlocked: false,
+  expiringCount: 0,
   unlock: (userId, key) => set({ userId, key, unlocked: true }),
   lock: () => {
-    set({ userId: null, key: null, unlocked: false });
+    set({ userId: null, key: null, unlocked: false, expiringCount: 0 });
     clearSensitiveMemory();
   },
+  setExpiringCount: (expiringCount) => set({ expiringCount }),
 }));
 
 /** Derives the password key, then creates or unlocks the memory-only Secure Vault key. */
@@ -106,5 +112,5 @@ export function registerSecureObjectUrl(url: string) {
 
 export function registerSecureVaultClearer(clear: () => void) {
   clearers.add(clear);
-  return () => clearers.delete(clear);
+  return () => { clearers.delete(clear); };
 }
