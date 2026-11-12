@@ -5,7 +5,7 @@ import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/pr
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lookup } from 'node:dns/promises';
-import { classifyYoutubeLine, runYoutubePlayerFallback, shouldTryNextPlayerClient, YOUTUBE_RATE_LIMIT_COOLDOWN_MS } from './youtube-policy.mjs';
+import { buildVideoFormatArgs, classifyYoutubeLine, runYoutubePlayerFallback, shouldTryNextPlayerClient, YOUTUBE_RATE_LIMIT_COOLDOWN_MS } from './youtube-policy.mjs';
 
 const apiUrl = (process.env.AUTOMATION_API_URL || '').replace(/\/$/, '');
 const runnerToken = process.env.AUTOMATION_RUNNER_TOKEN || '';
@@ -331,7 +331,7 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     } });
   } else {
     const output = join(dir, '%(id)s.%(ext)s');
-    const args = ['--newline', '--no-cache-dir', '--js-runtimes', 'deno', '--concurrent-fragments', '8', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
+    const args = ['--ignore-config', '--newline', '--no-cache-dir', '--js-runtimes', 'deno', '--concurrent-fragments', '8', '--progress', '--yes-playlist', '--write-info-json', '--output', output];
     if (isYouTubeUrl(job.sourceUrl)) args.push(
       '--force-ipv4', '--sleep-requests', '1.5', '--sleep-interval', '12', '--max-sleep-interval', '20',
       '--retries', '10', '--fragment-retries', '10', '--extractor-retries', '2',
@@ -339,12 +339,11 @@ async function downloadJob(job, dir, cookiePath, report, signal) {
     );
     if (job.config.outputMode === 'audio_mp3') args.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '192K', '--embed-thumbnail');
     else {
-      // StreamVault's selector: bv* also accepts video formats that already carry audio, then falls back to the best single file.
-      args.push('--format', 'bv*+ba/b', '--format-sort', 'res,fps', '--format-sort-force');
-      if (job.config.outputMode === 'video_best') args.push('--merge-output-format', 'mkv');
-      if (job.config.outputMode === 'video_best' && isYouTubeUrl(job.sourceUrl) && process.env.AUTOMATION_ARIA2_AVAILABLE === '1') {
-        args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 8 -s 8 -c');
-      }
+      args.push(...buildVideoFormatArgs({
+        outputMode: job.config.outputMode,
+        isYoutube: isYouTubeUrl(job.sourceUrl),
+        aria2Available: process.env.AUTOMATION_ARIA2_AVAILABLE === '1',
+      }));
     }
 
     if (job.config.embedMetadata) args.push('--embed-metadata');

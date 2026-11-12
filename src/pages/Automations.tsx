@@ -5,6 +5,7 @@ import {
   Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
   Save, Settings2, Square, Trash2, Upload, Workflow, X,
 } from '../components/ui/icons';
+import type { AppIcon } from '../components/ui/icons';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button, IconButton } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
@@ -81,6 +82,26 @@ function StatusBadge({ job }: { job: AutomationJobItem }) {
       running ? 'bg-primary-soft text-primary' : queued ? 'bg-[#f4b942]/15 text-[#a97100] dark:text-[#f4c660]' : done ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-danger/10 text-danger',
     )}>
       <Icon size={13} className={running ? 'animate-spin' : ''} aria-hidden />{label}
+    </span>
+  );
+}
+
+function sourceFavicon(sourceUrl: string) {
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return new URL('/favicon.ico', url.origin).toString();
+  } catch {
+    return null;
+  }
+}
+
+function SourceIcon({ sourceUrl, fallback: Fallback }: { sourceUrl: string; fallback: AppIcon }) {
+  const favicon = sourceFavicon(sourceUrl);
+  return (
+    <span className="relative flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-primary-soft text-primary">
+      <Fallback size={19} aria-hidden />
+      {favicon && <img src={favicon} alt="" aria-hidden className="absolute inset-0 size-full rounded-[13px] bg-white p-2 object-contain" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
     </span>
   );
 }
@@ -222,9 +243,7 @@ function JobCard({
   return (
     <article className="rounded-[18px] bg-surface p-4 shadow-[0_0_0_1px_var(--border)] sm:p-4.5">
       <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-primary-soft text-primary">
-          {job.automationName.toLowerCase().includes('music') ? <FileAudio size={19} /> : <FileVideo size={19} />}
-        </span>
+        <SourceIcon sourceUrl={job.sourceUrl} fallback={job.automationName.toLowerCase().includes('music') ? FileAudio : FileVideo} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="max-w-full truncate text-[14px] font-bold text-fg">{job.jobName}</h3>
@@ -292,6 +311,8 @@ function AutomationCard({
   const [queueing, setQueueing] = useState(false);
   const config: AutomationConfig = automation.config;
   const Icon = config.sourceType === 'torrent' ? Magnet : config.sourceType === 'direct' ? Upload : Globe;
+  const latestJob = jobs.reduce<AutomationJobItem | null>((latest, job) => !latest || job.createdAt > latest.createdAt ? job : latest, null);
+  const pipelineFavicon = latestJob ? sourceFavicon(latestJob.sourceUrl) : null;
 
   const submitJob = async (event: FormEvent) => {
     event.preventDefault();
@@ -315,7 +336,7 @@ function AutomationCard({
   return (
     <section className="overflow-hidden rounded-[22px] bg-surface shadow-[0_0_0_1px_var(--border)]">
       <div className="flex flex-wrap items-center gap-3.5 p-4 sm:p-5">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-[15px] bg-primary-soft text-primary"><Icon size={20} /></span>
+        <span className="relative flex size-11 shrink-0 items-center justify-center rounded-[15px] bg-primary-soft text-primary"><Icon size={20} />{pipelineFavicon && <img src={pipelineFavicon} alt="" aria-hidden className="absolute inset-0 size-full rounded-[15px] bg-white p-2.5 object-contain" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}</span>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] font-bold text-fg">{automation.name}</h2>
           <p className="mt-1 text-[12px] text-muted">{sourceLabel(config.sourceType)} <span className="px-1 text-subtle">·</span> {outputLabel(config.outputMode)}</p>

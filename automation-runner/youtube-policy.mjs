@@ -7,6 +7,16 @@
 // Same cooldown the GlassChat notebook uses after YouTube's "rate-limited for up to an hour" error.
 export const YOUTUBE_RATE_LIMIT_COOLDOWN_MS = 65 * 60_000;
 
+/** Use yt-dlp's native quality ranking while selecting separate best video and audio streams. */
+export function buildVideoFormatArgs({ outputMode, isYoutube, aria2Available }) {
+  const args = ['--format', 'bv+ba/b'];
+  if (outputMode === 'video_best') args.push('--merge-output-format', 'mkv');
+  if (outputMode === 'video_best' && isYoutube && aria2Available) {
+    args.push('--external-downloader', 'aria2c', '--external-downloader-args', 'aria2c:-x 8 -s 8 -c');
+  }
+  return args;
+}
+
 /**
  * Classifies one line of yt-dlp output. The matched strings come from yt-dlp's YouTube extractor:
  * - cookies_expired: warning emitted when the supplied account cookies lost their login (rotated or signed out).
