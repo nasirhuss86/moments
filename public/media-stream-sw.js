@@ -217,6 +217,11 @@ async function handleMediaRequest(request, token, clientId) {
       try {
         const part = Math.floor(position / PART_SIZE);
         const partStart = part * PART_SIZE;
+        // Read one part ahead so the next 16 MB is downloading while this one plays.
+        const ahead = part + 1;
+        if (ahead < session.parts && ahead * PART_SIZE <= range.end && !session.cache.has(ahead)) {
+          void getPart(session, ahead).catch(() => {});
+        }
         const bytes = await getPart(session, part);
         const from = position - partStart;
         const to = Math.min(bytes.byteLength, range.end - partStart + 1);

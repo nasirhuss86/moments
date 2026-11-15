@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '../lib';
-import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, readReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
+import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, openReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
 
 export const VARIANTS = ['thumb', 'preview', 'orig'] as const;
 type Variant = (typeof VARIANTS)[number];
@@ -69,8 +69,8 @@ export async function purgeItems(c: Ctx, ids: string[]) {
 const blobCache = () => (caches as unknown as { default: Cache }).default;
 const blobCacheKey = (itemId: string, variant: string, part: number, accountId: string) =>
   new Request(`https://blob-cache.moments/${itemId}/${variant}/${part}/${accountId}`);
-const cachedResponse = (data: ArrayBuffer, accountId: string) =>
-  new Response(data, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable', 'x-replica': accountId } });
+const cachedResponse = (data: BodyInit, accountId: string, length?: string | null) =>
+  new Response(data, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable', 'x-replica': accountId, ...(length ? { 'content-length': length } : {}) } });
 const blobHeaders = (accountId: string) => ({ 'content-type': 'application/octet-stream', 'cache-control': 'private, max-age=31536000, immutable', 'x-replica': accountId });
 
 /**
@@ -89,10 +89,22 @@ export async function streamBlob(c: Ctx, itemId: string, variant: string, part: 
     const hit = await cache.match(blobCacheKey(itemId, variant, part, r.account_id));
     if (hit) return new Response(hit.body, { headers: blobHeaders(r.account_id) });
   }
-  const got = await readReplica(c.env, itemId, variant, part, exclude);
-  if (!got.data) fail(got.processing ? 404 : 503, got.processing ? 'Still processing on storage' : 'No healthy copy available');
-  c.executionCtx.waitUntil(cache.put(blobCacheKey(itemId, variant, part, got.accountId!), cachedResponse(got.data!, got.accountId!)));
-  return new Response(got.data, { headers: blobHeaders(got.accountId!) });
+  const got = await openReplica(c.env, itemId, variant, part, exclude);
+  if (!got.value) fail(got.processing ? 404 : 503, got.processing ? 'Still processing on storage' : 'No healthy copy available');
+  const accountId = got.accountId!;
+  const length = got.value!.headers.get('content-length');
+  const key = blobCacheKey(itemId, variant, part, accountId);
+  // Pass bytes on as storage delivers them (instead of buffering the whole 16 MB part first) and
+  // fill the edge cache from a second branch of the same stream.
+  const source = got.value!.body;
+  if (!source) {
+    const data = await got.value!.arrayBuffer();
+    c.executionCtx.waitUntil(cache.put(key, cachedResponse(data, accountId)));
+    return new Response(data, { headers: blobHeaders(accountId) });
+  }
+  const [toClient, toCache] = source.tee();
+  c.executionCtx.waitUntil(cache.put(key, cachedResponse(toCache, accountId, length)).catch(() => {}));
+  return new Response(toClient, { headers: { ...blobHeaders(accountId), ...(length ? { 'content-length': length } : {}) } });
 }
 
 /** Whether the signed-in user may read this item (owner, or member of an album containing it). */

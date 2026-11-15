@@ -12,6 +12,8 @@ export type Variant = 'thumb' | 'preview' | 'orig';
 export const PART_SIZE = 16 * 1024 * 1024;
 
 const MAX_PARALLEL = 6;
+/** Parts of one file downloaded at the same time (each part is up to 16 MB). */
+const PARTS_AHEAD = 3;
 const PROCESSING_RETRY_MS = 8000;
 const PROCESSING_RETRIES = 40;
 
@@ -53,9 +55,23 @@ async function fetchPart(t: Target, variant: Variant, part: number, signal?: Abo
   if (t.access.type === 'share' && t.access.access) headers['x-share-access'] = t.access.access;
   if (t.access.type === 'share' && t.access.viewToken) headers['x-share-view'] = t.access.viewToken;
   if (exclude.length) headers['x-exclude-replicas'] = exclude.join(',');
-  for (let attempt = 0; ; attempt++) {
-    const res = await slot(() => fetch(partUrl(t, variant, part), { headers, credentials: 'same-origin', signal }));
-    if (res.ok) return { data: await res.arrayBuffer(), replica: res.headers.get('x-replica') };
+  for (let attempt = 0, dropped = 0; ; attempt++) {
+    // Hold the slot until the body is read: the server streams parts, so the download is not
+    // over when the headers arrive.
+    const got = await slot(async () => {
+      const res = await fetch(partUrl(t, variant, part), { headers, credentials: 'same-origin', signal });
+      if (!res.ok) return { res, data: null };
+      try {
+        return { res, data: await res.arrayBuffer() };
+      } catch (e) {
+        // A streamed body that breaks off mid-way is a network failure, not a corrupt copy.
+        if (signal?.aborted || dropped >= 2) throw e;
+        return { res, data: null, dropped: true };
+      }
+    });
+    if (got.data) return { data: got.data, replica: got.res.headers.get('x-replica') };
+    if ('dropped' in got) { dropped++; continue; }
+    const res = got.res;
     let msg = 'Couldn’t load this file';
     try {
       msg = ((await res.json()) as { error?: string }).error ?? msg;
@@ -118,7 +134,7 @@ export async function loadVariant(t: Target, variant: Variant, onProgress?: (fra
   const count = t.parts[variant];
   if (!count) throw new Error(`No ${variant} for this item`);
   const key = keyring.item(t);
-  const chunks: ArrayBuffer[] = [];
+  const chunks = new Array<ArrayBuffer>(count);
   const totalBytes = variant === 'orig' ? t.bytes : undefined;
   const report = (completedParts: number, currentPart: number, phase: MediaProgress['phase']) => {
     const completedUnits = totalBytes ? Math.min(totalBytes, completedParts * PART_SIZE) : completedParts;
@@ -126,11 +142,27 @@ export async function loadVariant(t: Target, variant: Variant, onProgress?: (fra
     const fraction = Math.min(1, completedUnits / totalUnits);
     onProgress?.(fraction, { completedParts, totalParts: count, currentPart, fraction, phase });
   };
-  for (let i = 0; i < count; i++) {
-    report(i, i + 1, 'downloading');
-    chunks.push(await fetchVerified(t, key, variant, i, signal, () => report(i, i + 1, 'decrypting')));
-    report(i + 1, i + 1, 'decrypting');
+  // Several parts download at once (each is a separate storage round trip); they are
+  // reassembled in order. The first failure stops the remaining downloads.
+  const stop = new AbortController();
+  const onAbort = () => stop.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let next = 0;
+  let done = 0;
+  const lane = async () => {
+    while (next < count && !stop.signal.aborted) {
+      const i = next++;
+      report(done, i + 1, 'downloading');
+      chunks[i] = await fetchVerified(t, key, variant, i, stop.signal, () => report(done, i + 1, 'decrypting'));
+      report(++done, i + 1, 'decrypting');
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARTS_AHEAD, count) }, () => lane().catch((e) => { stop.abort(); throw e; })));
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   return new Blob(chunks, { type: typeOf(t, variant) });
 }
 

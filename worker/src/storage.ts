@@ -377,6 +377,21 @@ export interface ReplicaRow {
 
 /** Returns the bytes from the first copy that answers, skipping any the caller asked to avoid. */
 export async function readReplica(env: Env, itemId: string, variant: string, part: number, exclude: string[]) {
+  const got = await firstReplica(env, itemId, variant, part, exclude, (res) => res.arrayBuffer());
+  return got.value ? { data: got.value, accountId: got.accountId } : { data: null, processing: got.processing };
+}
+
+/**
+ * Like readReplica, but hands back the open storage response so its body can be streamed to the
+ * client as it arrives instead of being buffered first.
+ */
+export async function openReplica(env: Env, itemId: string, variant: string, part: number, exclude: string[]) {
+  return firstReplica(env, itemId, variant, part, exclude, (res) => res);
+}
+
+async function firstReplica<T>(
+  env: Env, itemId: string, variant: string, part: number, exclude: string[], take: (res: Response) => T | Promise<T>,
+): Promise<{ value: T; accountId: string; processing: false } | { value: null; accountId: null; processing: boolean }> {
   const accounts = new Map((await loadAccounts(env, true)).map((a) => [a.id, a]));
   const rows = await env.DB.prepare(
     `SELECT account_id, storage_item, path, confirmed FROM replicas WHERE item_id = ? AND variant = ? AND part = ? AND status = 'ok' ORDER BY confirmed DESC, stored_at`,
@@ -390,14 +405,14 @@ export async function readReplica(env: Env, itemId: string, variant: string, par
     try {
       const res = await providerFor(env, a).get(r.storage_item, r.path);
       if (res.ok) {
-        const data = await res.arrayBuffer();
+        const value = await take(res);
         if (!r.confirmed) {
           await env.DB.batch([
             env.DB.prepare(`UPDATE replicas SET confirmed = 1 WHERE item_id = ? AND variant = ? AND part = ? AND account_id = ?`).bind(itemId, variant, part, r.account_id),
             env.DB.prepare(`UPDATE blobs SET confirmed = 1 WHERE item_id = ? AND variant = ? AND part = ?`).bind(itemId, variant, part),
           ]);
         }
-        return { data, accountId: r.account_id };
+        return { value, accountId: r.account_id, processing: false };
       }
       if (res.status === 404) {
         if (!r.confirmed) processing = true;
@@ -408,7 +423,7 @@ export async function readReplica(env: Env, itemId: string, variant: string, par
       /* try the next copy */
     }
   }
-  return { data: null, processing };
+  return { value: null, accountId: null, processing };
 }
 
 export async function markReplica(env: Env, itemId: string, variant: string, part: number, accountId: string, status: 'pending' | 'corrupt') {
