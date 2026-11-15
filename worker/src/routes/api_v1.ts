@@ -91,6 +91,9 @@ interface ApiKeyRow {
   created_at: number;
   last_used_at: number | null;
   revoked: number;
+  expires_at?: number | null;
+  purpose?: string | null;
+  transfer_id?: string | null;
 }
 
 // Helper to authenticate requests with API key
@@ -115,8 +118,9 @@ async function authenticateApiKey(c: Ctx, requiredPerm: 'read' | 'write' | 'full
     fail(403, 'Invalid or revoked API key.');
   }
 
-  if (requiredPerm === 'write' && record.permissions === 'read') {
-    fail(403, 'API key only has read permissions. Write permission required.');
+  if (record.expires_at !== null && record.expires_at !== undefined && record.expires_at <= now()) fail(403, 'This API key has expired.');
+  if (record.permissions !== 'full' && record.permissions !== requiredPerm) {
+    fail(403, 'API key has ' + record.permissions + ' permission; ' + requiredPerm + ' permission is required.');
   }
 
   // Update last_used_at asynchronously
@@ -134,7 +138,7 @@ async function authenticateApiKey(c: Ctx, requiredPerm: 'read' | 'write' | 'full
 apiV1.get('/developer/keys', requireAuth, async (c) => {
   const userId = c.get('userId');
   const rows = await c.env.DB.prepare(
-    `SELECT id, name, key_prefix, permissions, created_at, last_used_at, revoked FROM api_keys WHERE user_id = ? ORDER BY created_at DESC`
+    `SELECT id, name, key_prefix, permissions, created_at, last_used_at, revoked FROM api_keys WHERE user_id = ? AND COALESCE(purpose, '') != 'transfer' ORDER BY created_at DESC`
   )
     .bind(userId)
     .all<Omit<ApiKeyRow, 'key_hash' | 'vault_key_enc' | 'user_id'>>();
@@ -368,6 +372,42 @@ apiV1.get('/v1/media/:id', async (c) => {
 });
 
 // -----------------------------------------------------------------------------
+apiV1.post('/v1/albums', async (c) => {
+  const { record, rawKey } = await authenticateApiKey(c, 'write');
+  const input = await body<{ name: string; description?: string }>(c);
+  const name = str(input.name, 'album name', 160).trim();
+  if (!name) fail(400, 'Album name is required');
+  const description = typeof input.description === 'string' ? input.description.slice(0, 1000) : '';
+  const vaultKey = await unwrapVaultKey(record.vault_key_enc, rawKey);
+  const rawAlbumKey = crypto.getRandomValues(new Uint8Array(32));
+  const albumKey = await crypto.subtle.importKey('raw', rawAlbumKey, { name: 'AES-GCM' }, false, ['encrypt']);
+  const encMetaIv = crypto.getRandomValues(new Uint8Array(12));
+  const encMetaCipher = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: encMetaIv, additionalData: enc.encode('meta') },
+    albumKey, enc.encode(JSON.stringify({ title: name, description })),
+  );
+  const encMetaBytes = new Uint8Array(12 + encMetaCipher.byteLength);
+  encMetaBytes.set(encMetaIv);
+  encMetaBytes.set(new Uint8Array(encMetaCipher), 12);
+  const encMeta = b64u(encMetaBytes);
+  const albumKeyIv = crypto.getRandomValues(new Uint8Array(12));
+  const albumKeyCipher = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: albumKeyIv, additionalData: enc.encode('key') }, vaultKey, rawAlbumKey,
+  );
+  const wrappedKeyBytes = new Uint8Array(12 + albumKeyCipher.byteLength);
+  wrappedKeyBytes.set(albumKeyIv);
+  wrappedKeyBytes.set(new Uint8Array(albumKeyCipher), 12);
+  const wrappedAlbumKey = b64u(wrappedKeyBytes);
+  const id = newId('a');
+  const timestamp = now();
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO albums (id, owner_id, enc_meta, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, record.user_id, encMeta, timestamp, timestamp),
+    c.env.DB.prepare("INSERT INTO album_members (album_id, user_id, role, wrapped_album_key, joined_at) VALUES (?, ?, 'owner', ?, ?)")
+      .bind(id, record.user_id, wrappedAlbumKey, timestamp),
+  ]);
+  return c.json({ id });
+});
 // 3. Programmatic Upload API
 //    POST /api/v1/upload and chunked /api/v1/uploads/*
 // -----------------------------------------------------------------------------
@@ -411,9 +451,21 @@ apiV1.post('/v1/uploads/init', async (c) => {
   const t = now();
   const partsJson = JSON.stringify(parts);
 
+  let albumWrappedItemKey: string | null = null;
   if (albumId) {
-    const album = await c.env.DB.prepare(`SELECT 1 FROM albums WHERE id = ? AND owner_id = ?`).bind(albumId, record.user_id).first();
+    const album = await c.env.DB.prepare(
+      "SELECT m.wrapped_album_key FROM albums a JOIN album_members m ON m.album_id = a.id AND m.user_id = ? WHERE a.id = ? AND a.owner_id = ?",
+    ).bind(record.user_id, albumId, record.user_id).first<{ wrapped_album_key: string }>();
     if (!album) fail(404, 'Album not found');
+    const albumKey = await unwrapItemKey(album!.wrapped_album_key, vaultKey);
+    const albumKeyIv = crypto.getRandomValues(new Uint8Array(12));
+    const albumKeyCiphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: albumKeyIv, additionalData: enc.encode('key') }, albumKey, rawItemKey,
+    );
+    const albumWrappedBytes = new Uint8Array(12 + albumKeyCiphertext.byteLength);
+    albumWrappedBytes.set(albumKeyIv);
+    albumWrappedBytes.set(new Uint8Array(albumKeyCiphertext), 12);
+    albumWrappedItemKey = b64u(albumWrappedBytes);
   }
   const statements = [
     c.env.DB.prepare(
@@ -423,7 +475,7 @@ apiV1.post('/v1/uploads/init', async (c) => {
   ];
   if (albumId) statements.push(c.env.DB.prepare(
     `INSERT OR IGNORE INTO album_items (album_id, item_id, wrapped_item_key, added_by, added_at) VALUES (?, ?, ?, ?, ?)`,
-  ).bind(albumId, itemId, wrappedKey, record.user_id, t));
+  ).bind(albumId, itemId, albumWrappedItemKey, record.user_id, t));
   await c.env.DB.batch(statements);
   return c.json({ ok: true, id: itemId, name, mimeType, size, parts });
 });

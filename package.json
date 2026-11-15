@@ -13,6 +13,7 @@
     "test:api:security": "node worker/src/account-security.integration.mjs",
     "test:api:secrets": "node worker/src/secrets.integration.mjs",
     "test:api:secure-documents": "node worker/src/secure-documents.integration.mjs",
+    "test:api:cloud": "node worker/src/cloud.integration.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
     "landing:gif": "node scripts/landing-gif.mjs",

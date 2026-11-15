@@ -820,6 +820,8 @@ async function main() {
   if (workerKind === 'azure') {
     const { startColabKeeper } = await import('./colab-keeper.mjs');
     startColabKeeper({ apiUrl, runnerToken });
+    const { startCloudTransferPool } = await import('./cloud-transfers.mjs');
+    startCloudTransferPool({ apiUrl, runnerToken, runnerId, dataDir, pollMs });
   }
   const heartbeat = setInterval(() => {
     void workerRequest('/automations/runner/heartbeat?worker=' + workerKind, { method: 'POST' })

@@ -22,6 +22,7 @@ const MapPage = lazy(() => import('./pages/MapPage'));
 const Duplicates = lazy(() => import('./pages/Duplicates'));
 const Processing = lazy(() => import('./pages/Processing'));
 const Automations = lazy(() => import('./pages/Automations'));
+const CloudTransfers = lazy(() => import('./pages/CloudTransfers'));
 const Admin = lazy(() => import('./pages/Admin'));
 const SecureVault = lazy(() => import('./pages/SecureVault'));
 const Auth = lazy(() => import('./pages/Auth'));
@@ -57,6 +58,7 @@ const router = createBrowserRouter([
       { path: 'duplicates', element: page(<Duplicates />) },
       { path: 'processing', element: page(<Processing />) },
       { path: 'automations', element: page(<Automations />) },
+      { path: 'cloud-transfers', element: page(<CloudTransfers />) },
       { path: 'admin', element: page(<Admin />) },
       { path: '*', element: <Navigate to="/dashboard" replace /> },
     ],

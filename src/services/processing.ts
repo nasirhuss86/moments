@@ -106,7 +106,7 @@ export function fileKind(type: string, name: string): FileKind {
 /** Everything computed on-device before a file is encrypted and uploaded. */
 export async function prepareFile(file: File, folderPath?: string): Promise<Prepared> {
   const title = file.name.replace(/\.[^.]+$/, '');
-  const base: ItemMeta = { title, fileName: file.name, mimeType: file.type || 'application/octet-stream' };
+  const base: ItemMeta = { title, fileName: file.name, mimeType: file.type || 'application/octet-stream', sourceModifiedAt: new Date(file.lastModified || Date.now()).toISOString() };
   const contentHash = await fingerprint(file);
 
   if (file.type.startsWith('image/') || isRaw(file.name) || isHeic(file.name)) {

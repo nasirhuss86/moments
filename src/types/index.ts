@@ -39,9 +39,11 @@ export interface ItemMeta {
   width?: number;
   height?: number;
   takenAt?: string;
+  sourceModifiedAt?: string;
   durationSec?: number;
   gps?: { lat: number; lng: number };
   location?: string;
+  description?: string;
   camera?: string;
   lens?: string;
   exposure?: string;
@@ -61,6 +63,7 @@ export interface Photo {
   height: number;
   takenAt: string;
   addedAt: string;
+  sourceModifiedAt?: string;
   bytes: number;
   category: Category;
   tags: string[];
@@ -69,6 +72,7 @@ export interface Photo {
   durationSec?: number;
   deletedAt?: string | null;
   location?: string;
+  description?: string;
   gps?: { lat: number; lng: number };
   camera?: string;
   lens?: string;
@@ -111,6 +115,7 @@ export interface LibraryFile {
   bytes: number;
   folder: string;
   updatedAt: string;
+  sourceModifiedAt?: string;
   parts: Parts;
   /** Key access context when the file is opened from a shared album. */
   access?: Access;

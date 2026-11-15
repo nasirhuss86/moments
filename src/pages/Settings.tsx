@@ -241,6 +241,7 @@ export default function Settings() {
               </span>
             </div>
           </div>
+          <Row icon={CloudCog} label="Connected storage" detail="Import and export files from cloud accounts" to="/cloud-transfers" />
           <Row icon={CloudCog} label="Processing" detail={processing ? `${pluralize(processing, 'item')} still processing` : 'Everything is available'} to="/processing" />
           <Row icon={Workflow} label="Automations" detail="Build and monitor download pipelines" to="/automations" />
           <Row icon={Copy} label="Find duplicates" detail="Copies and near-identical shots" to="/duplicates" />

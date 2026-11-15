@@ -52,6 +52,65 @@ src/pages/           Photos · Albums · AlbumDetail · Favorites · Recent · S
                      Library · Trash · Duplicates · Processing · Settings · Admin · Auth · SharePublic · Invite
 ```
 
+## Connected cloud storage
+
+The app can import and export through Google Drive, Dropbox and OneDrive. Provider credentials and refresh tokens stay encrypted on the Worker. A short-lived access token is used in memory only for Google Picker and browser-mode exports. Imports use a temporary write-only upload key that is revoked when a transfer ends. Secure Vault documents can only be exported from the active browser session.
+
+### Register provider applications
+
+Set each provider's OAuth redirect URI to the matching callback below. For local development, Vite proxies /api to Wrangler, so the public redirect uses port 5173.
+
+- Local: http://localhost:5173/api/cloud/{provider}/callback
+- Production: https://moments-cloud.eastus.cloudapp.azure.com/api/cloud/{provider}/callback
+
+Replace {provider} with google, dropbox or onedrive.
+
+**Google Drive**
+1. In Google Cloud Console, enable the Google Drive API and Google Picker API.
+2. Create a Web application OAuth client and add the two Google callback URIs above.
+3. Configure the OAuth consent screen. drive.file is used for files selected with Google Picker. Entire Drive import asks for the additional restricted drive.readonly scope; until Google verifies the app, configure test users in the consent screen.
+4. Create a browser API key for Picker and set its HTTP referrer restrictions to the local and production app origins. Use the Google Cloud project number as the Picker App ID.
+
+**Dropbox**
+1. Create a scoped Dropbox app and set its OAuth redirect URIs to the Dropbox callback URIs above.
+2. Enable account_info.read, files.metadata.read, files.content.read and files.content.write.
+3. Keep the app's offline access enabled so Dropbox can issue a refresh token.
+
+**OneDrive**
+1. Register an app in Microsoft Entra ID and configure its supported account types.
+2. Add a Web redirect URI for each environment using the OneDrive callback URI above.
+3. Add delegated Microsoft Graph permissions User.Read and Files.ReadWrite, and allow the offline_access scope.
+
+### Configure Worker credentials
+
+For local development, add the configured values to the ignored .dev.vars file:
+
+    GOOGLE_CLIENT_ID=...
+    GOOGLE_CLIENT_SECRET=...
+    GOOGLE_API_KEY=...
+    GOOGLE_APP_ID=...
+    DROPBOX_APP_KEY=...
+    DROPBOX_APP_SECRET=...
+    MS_CLIENT_ID=...
+    MS_CLIENT_SECRET=...
+
+For production, store these as Worker secrets (names only; never put values in wrangler.toml):
+
+    npx wrangler secret put GOOGLE_CLIENT_ID
+    npx wrangler secret put GOOGLE_CLIENT_SECRET
+    npx wrangler secret put GOOGLE_API_KEY
+    npx wrangler secret put GOOGLE_APP_ID
+    npx wrangler secret put DROPBOX_APP_KEY
+    npx wrangler secret put DROPBOX_APP_SECRET
+    npx wrangler secret put MS_CLIENT_ID
+    npx wrangler secret put MS_CLIENT_SECRET
+
+### Testing without real providers
+
+`npm run test:api:cloud` drives the whole OAuth, refresh, transfer and disconnect flow against a local mock provider. Start `wrangler dev --env test` with a fresh `--persist-to` directory and fake values for all eight provider variables. Also pass `SERVER_SECRET` and `AUTOMATION_RUNNER_TOKEN`, plus `CLOUD_PROVIDER_TEST_ORIGIN=http://127.0.0.1:8791`. Then run the test with `MOMENTS_API_TEST_ORIGIN` and `MOMENTS_TEST_RUNNER_TOKEN` set. The full command is at the top of `worker/src/cloud.integration.mjs`. `CLOUD_PROVIDER_TEST_ORIGIN` is honoured only for a loopback `http://` origin; never set it in production.
+
+After changing provider settings, reconnect that account in Settings → Connected storage. Google restricts entire-drive access to consented test users until its restricted-scope review is complete.
+
 ## Deploy
 
 1. `npx wrangler login`

@@ -75,6 +75,7 @@ export function toPhoto(row: Pick<ItemRow, 'id' | 'kind' | 'size' | 'parts' | 'c
     height: meta.height || 1200,
     takenAt: meta.takenAt ?? iso(row.createdAt),
     addedAt: iso(row.createdAt),
+    sourceModifiedAt: meta.sourceModifiedAt,
     bytes: row.size,
     category: /screen ?shot|screenshot/i.test(meta.fileName) ? 'screenshots' : 'other',
     tags: [],
@@ -105,6 +106,7 @@ function toFile(row: ItemRow, meta: ItemMeta): LibraryFile {
     bytes: row.size,
     folder: meta.folder || 'Uploads',
     updatedAt: iso(row.updatedAt ?? row.createdAt),
+    sourceModifiedAt: meta.sourceModifiedAt,
     parts: row.parts,
     deletedAt: row.deletedAt ? iso(row.deletedAt) : null,
   };

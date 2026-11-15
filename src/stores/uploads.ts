@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { Parts, UploadItem } from '../types';
+import type { ItemMeta, Parts, UploadItem } from '../types';
+import { applyMetadataOverride } from '../services/upload-metadata.mjs';
 import { api, post } from '../services/api';
 import { PART_SIZE, seedMedia } from '../services/media';
 import { keyring } from '../services/keyring';
@@ -16,6 +17,7 @@ interface Job {
   albumId?: string;
   /** Folder the file came from (folder uploads), e.g. "Trip/Receipts". */
   folder?: string;
+  metadataOverride?: Partial<ItemMeta>;
   force?: boolean;
   controller?: AbortController;
   prepared?: Prepared;
@@ -28,7 +30,7 @@ const jobs = new Map<string, Job>();
 
 interface UploadState {
   items: UploadItem[];
-  enqueue: (files: File[], albumId?: string, folders?: (string | undefined)[]) => void;
+  enqueue: (files: File[], albumId?: string, folders?: (string | undefined)[], metadataOverrides?: (Partial<ItemMeta> | undefined)[]) => void;
   /** Uploads a folder: photos/videos go into a new album named after it, other files keep their folders. */
   enqueueFolder: (entries: { file: File; path: string }[]) => Promise<void>;
   cancel: (id: string) => void;
@@ -76,8 +78,9 @@ export const useUploads = create<UploadState>()((set, get) => {
     try {
       // 1. On-device processing: EXIF, thumbnail, preview, fingerprint.
       patch(id, { status: 'preparing', error: undefined });
-      job.prepared ??= await prepareFile(job.file, job.folder);
-      const prep = job.prepared;
+      const prepared = job.prepared ?? await prepareFile(job.file, job.folder);
+      const prep = applyMetadataOverride(prepared, job.metadataOverride);
+      job.prepared = prep;
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
 
       // 2. Skip exact duplicates unless the user insists.
@@ -145,10 +148,10 @@ export const useUploads = create<UploadState>()((set, get) => {
   return {
     items: [],
 
-    enqueue: (files, albumId, folders) => {
+    enqueue: (files, albumId, folders, metadataOverrides) => {
       const added: UploadItem[] = files.map((file, i) => {
         const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-        jobs.set(id, { file, albumId, folder: folders?.[i] });
+        jobs.set(id, { file, albumId, folder: folders?.[i], metadataOverride: metadataOverrides?.[i] });
         return {
           id,
           fileName: file.name,

@@ -14,6 +14,16 @@ export interface Env {
   SERVER_SECRET: string;
   /** Shared secret for the separately hosted, trusted automation runner. */
   AUTOMATION_RUNNER_TOKEN?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_API_KEY?: string;
+  GOOGLE_APP_ID?: string;
+  DROPBOX_APP_KEY?: string;
+  DROPBOX_APP_SECRET?: string;
+  MS_CLIENT_ID?: string;
+  MS_CLIENT_SECRET?: string;
+  /** Tests only: loopback http origin of a mock provider server. Ignored for any non-loopback value. */
+  CLOUD_PROVIDER_TEST_ORIGIN?: string;
 }
 
 export interface Vars {

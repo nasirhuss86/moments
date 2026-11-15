@@ -13,6 +13,7 @@ import { apiV1 } from './routes/api_v1';
 import { automations } from './routes/automations';
 import { secrets } from './routes/secrets';
 import { secureDocuments } from './routes/secureDocuments';
+import { cloud } from './routes/cloud';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -28,6 +29,7 @@ api.route('/', apiV1);
 api.route('/', automations);
 api.route('/', secrets);
 api.route('/', secureDocuments);
+api.route('/', cloud);
 
 const app = new Hono<App>();
 app.route('/api', api);
@@ -50,6 +52,29 @@ export default {
       `UPDATE automation_jobs SET status = 'queued', resume = 1, runner_id = NULL, stage = 'Runner restarted; resuming', heartbeat_at = NULL, updated_at = ?
        WHERE status = 'running' AND heartbeat_at < ?`,
     ).bind(t, t - 10 * 60_000).run();
+    const cloudTables = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('cloud_transfers', 'cloud_transfer_files', 'cloud_runner_slots', 'cloud_oauth_states')`).all<{ name: string }>();
+    if (cloudTables.results.length === 4) {
+      // Abandoned OAuth attempts (user closed the consent tab) hold a sealed PKCE verifier.
+      await env.DB.prepare('DELETE FROM cloud_oauth_states WHERE expires_at < ?').bind(t).run();
+      const stale = await env.DB.prepare(`SELECT id FROM cloud_transfers WHERE status = 'running' AND heartbeat_at < ?`)
+        .bind(t - 10 * 60_000).all<{ id: string }>();
+      const ids = stale.results.map((row) => row.id);
+      if (ids.length) {
+        const marks = ids.map(() => '?').join(',');
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE cloud_transfers SET status = 'queued', runner_id = NULL, runner_slot = NULL, heartbeat_at = NULL, updated_at = ? WHERE id IN (${marks})`).bind(t, ...ids),
+          env.DB.prepare(`UPDATE cloud_transfer_files SET status = 'queued', updated_at = ? WHERE transfer_id IN (${marks}) AND status = 'in_progress'`).bind(t, ...ids),
+          env.DB.prepare(`UPDATE cloud_runner_slots SET transfer_id = NULL, runner_id = NULL, claimed_at = NULL WHERE transfer_id IN (${marks})`).bind(...ids),
+        ]);
+      }
+      // A slot whose transfer was deleted (account or connection removal) or already left
+      // 'running' would otherwise block one of the two runner slots forever.
+      await env.DB.prepare(
+        `UPDATE cloud_runner_slots SET transfer_id = NULL, runner_id = NULL, claimed_at = NULL
+         WHERE transfer_id IS NOT NULL AND claimed_at < ?
+           AND NOT EXISTS (SELECT 1 FROM cloud_transfers t WHERE t.id = cloud_runner_slots.transfer_id AND t.status = 'running')`,
+      ).bind(t - 10 * 60_000).run();
+    }
     const secureVaultTables = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('secrets', 'secret_versions')`,
     ).all<{ name: string }>();
