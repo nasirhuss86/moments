@@ -4,16 +4,10 @@
 
 html, body { width: 360px; min-height: 520px; margin: 0; }
 
-/* Soft ambient light behind the glass, so panels have something to refract (same palette as the site). */
 body {
   color: var(--fg);
+  background: var(--bg);
   overflow-x: hidden;
-  background:
-    radial-gradient(90% 55% at 0% 0%, color-mix(in srgb, var(--primary) 24%, transparent), transparent 70%),
-    radial-gradient(80% 45% at 100% 100%, rgb(56 189 248 / 0.13), transparent 70%),
-    radial-gradient(60% 40% at 100% 20%, rgb(236 72 153 / 0.08), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
 }
 
 /*

@@ -119,7 +119,24 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal((await browser.targets()).filter((t) => t.url.includes('#save:') && !seen.has(t.url)).length, 0, 'no prompt after a dismissal');
 
-  console.log('Extension locked-save E2E passed: prompt while locked, pending save kept in session storage only, unlock → save, signed out → sign in → save, dismissal respected.');
+  // 5. Reloading the extension orphans the page's old script: it retires quietly instead of throwing
+  //    "Extension context invalidated" on every focus, click and submit.
+  await page.navigate(`${sites.A}/signup.html`);
+  await page.waitFor(`!!document.querySelector('#pass2')`, 'signup page');
+  const errors = [];
+  browser.on((m) => { if (m.method === 'Runtime.exceptionThrown' && m.sessionId === page.sessionId) errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); });
+  await browser.send('Runtime.enable', {}, page.sessionId);
+  await typeAt('#user', 'gus@example.com');
+  await popup.eval('chrome.runtime.reload(), true').catch(() => {});
+  await new Promise((r) => setTimeout(r, 2000));
+  await typeAt('#pass', 'example-not-real-after-reload');
+  await typeAt('#pass2', 'example-not-real-after-reload');
+  const submit = await center('button[type=submit]');
+  await page.click(submit.x, submit.y);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(errors.filter((e) => /context invalidated/i.test(e)), [], 'no errors from the orphaned script');
+
+  console.log('Extension locked-save E2E passed: prompt while locked, pending save kept in session storage only, unlock → save, signed out → sign in → save, dismissal respected, orphaned script retires quietly after a reload.');
 } finally {
   await browser.close();
   sites.close();

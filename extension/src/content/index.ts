@@ -133,6 +133,18 @@ function start() {
 
   // --- Icon + menu (closed shadow roots, extension-origin iframe) ---------------------------------
 
+  // After the extension is reloaded or updated, this copy of the script is orphaned and every chrome.*
+  // call throws "Extension context invalidated". Notice that and remove ourselves quietly.
+  const life = new AbortController();
+  const signal = life.signal;
+  const alive = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
+  const retire = () => { if (!signal.aborted) life.abort(); };
+  async function ask<T>(msg: object): Promise<T | undefined> {
+    if (!alive()) { retire(); return undefined; }
+    try { return (await chrome.runtime.sendMessage(msg)) as T; } catch { if (!alive()) retire(); return undefined; }
+  }
+  const inlineUrl = (hash: string) => { if (!alive()) { retire(); return null; } try { return `${chrome.runtime.getURL('inline.html')}#${hash}`; } catch { retire(); return null; } };
+
   const host = document.createElement('moments-ui');
   host.style.cssText = 'all: initial; position: fixed; inset: 0 auto auto 0; width: 0; height: 0; z-index: 2147483647;';
   const shadow = host.attachShadow({ mode: 'closed' });
@@ -174,6 +186,7 @@ function start() {
   let raf = 0;
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; placeIcon(); }); };
   const watcher = new MutationObserver(schedule);
+  signal.addEventListener('abort', () => { watcher.disconnect(); if (raf) cancelAnimationFrame(raf); host.remove(); });
   const watch = () => watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
 
   function placeIcon() {
@@ -200,6 +213,7 @@ function start() {
   }
 
   document.addEventListener('focusin', (e) => {
+    if (!alive()) { retire(); return; }
     const el = e.composedPath()[0];
     if (el instanceof HTMLInputElement && interesting(el)) {
       attach();
@@ -207,7 +221,7 @@ function start() {
       watch();
       placeIcon();
     }
-  }, true);
+  }, { capture: true, signal });
 
   icon.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the field
   icon.addEventListener('click', async (e) => {
@@ -221,26 +235,29 @@ function start() {
       const action = target.form?.getAttribute('action');
       if (action) { const u = new URL(target.form!.action, location.href); if (u.protocol === 'http:' || u.protocol === 'https:') formOrigin = u.origin; }
     } catch { /* unparseable action: no warning */ }
-    const r = (await chrome.runtime.sendMessage({ v: 1, type: 'menu.open', fieldId: idOf(target), formKind: wire, formOrigin })) as { nonce?: string; height?: number } | undefined;
-    if (!r?.nonce) return;
+    const r = await ask<{ nonce?: string; height?: number }>({ v: 1, type: 'menu.open', fieldId: idOf(target), formKind: wire, formOrigin });
+    const src = r?.nonce ? inlineUrl(`menu:${r.nonce}`) : null;
+    if (!r || !src) return;
     menu.style.height = `${r.height ?? 200}px`;
-    menu.src = `${chrome.runtime.getURL('inline.html')}#menu:${r.nonce}`;
+    menu.src = src;
     placeMenu();
     menu.style.display = 'block';
   });
 
   document.addEventListener('mousedown', (e) => {
     if (menu.style.display === 'block' && !e.composedPath().includes(host)) closeMenu();
-  }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, true);
-  window.addEventListener('scroll', () => placeIcon(), { passive: true, capture: true });
-  window.addEventListener('resize', () => placeIcon(), { passive: true });
+  }, { capture: true, signal });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, { capture: true, signal });
+  window.addEventListener('scroll', () => placeIcon(), { passive: true, capture: true, signal });
+  window.addEventListener('resize', () => placeIcon(), { passive: true, signal });
 
   function showSaveBar(nonce: string, height: number) {
     if (window !== window.top) return;
     attach();
     saveBar.style.cssText += `display:block; width: 360px; height: ${height}px; top: 12px; right: 12px; left: auto;`;
-    saveBar.src = `${chrome.runtime.getURL('inline.html')}#save:${nonce}`;
+    const src = inlineUrl(`save:${nonce}`);
+    if (!src) return;
+    saveBar.src = src;
   }
 
   /** Full-width warning across the top of the page (wrong site / lookalike). */
@@ -248,7 +265,9 @@ function start() {
     if (window !== window.top) return;
     attach();
     warnBar.style.cssText = `display:block; position:fixed; top:0; left:0; right:0; width:100%; height:${height}px; border:0; border-radius:0; box-shadow:0 8px 30px rgba(0,0,0,.25); z-index:2147483647;`;
-    warnBar.src = `${chrome.runtime.getURL('inline.html')}#warn:${nonce}`;
+    const src = inlineUrl(`warn:${nonce}`);
+    if (!src) return;
+    warnBar.src = src;
   }
 
   // --- Submit capture (once per submit) -----------------------------------------------------------
@@ -267,14 +286,14 @@ function start() {
     if (key === lastCapture && Date.now() - lastAt < 4000) return;
     lastCapture = key; lastAt = Date.now();
     const kind = g.kind === 'none' || g.kind === 'otp' ? 'login' : g.kind;
-    void chrome.runtime.sendMessage({ v: 1, type: 'capture.submit', username, password, formKind: kind }).catch(() => {});
+    void ask({ v: 1, type: 'capture.submit', username, password, formKind: kind });
   }
 
-  document.addEventListener('submit', (e) => { if (e.isTrusted) capture(e.target as HTMLElement); }, true);
+  document.addEventListener('submit', (e) => { if (e.isTrusted) capture(e.target as HTMLElement); }, { capture: true, signal });
   document.addEventListener('keydown', (e) => {
     const el = e.composedPath()[0];
     if (e.isTrusted && e.key === 'Enter' && el instanceof HTMLInputElement && el.type === 'password') capture(el);
-  }, true);
+  }, { capture: true, signal });
   document.addEventListener('click', (e) => {
     if (!e.isTrusted) return;
     const btn = (e.composedPath()[0] as HTMLElement | null)?.closest?.('button, input[type="submit"], [role="button"]') as HTMLElement | null;
@@ -282,7 +301,7 @@ function start() {
     const label = `${btn.textContent ?? ''} ${(btn as HTMLInputElement).value ?? ''} ${btn.getAttribute('aria-label') ?? ''}`.toLowerCase();
     const submitLike = (btn as HTMLButtonElement).type === 'submit' || /log ?in|sign ?(in|up)|continue|next|create|register|save|submit|change/.test(label);
     if (submitLike && (btn.closest('form')?.querySelector('input[type="password"]') || target?.type === 'password')) capture(btn);
-  }, true);
+  }, { capture: true, signal });
 
   // --- Messages from the background (this extension only) -----------------------------------------
 
@@ -304,7 +323,7 @@ function start() {
 
   // A save prompt from the previous page (the submit navigated here).
   if (window === window.top) {
-    void chrome.runtime.sendMessage({ v: 1, type: 'page.ready' }).then((r: { saveBar?: { nonce: string; height: number }; warnBar?: { nonce: string; height: number } } | undefined) => {
+    void ask<{ saveBar?: { nonce: string; height: number }; warnBar?: { nonce: string; height: number } }>({ v: 1, type: 'page.ready' }).then((r) => {
       if (r?.saveBar) showSaveBar(r.saveBar.nonce, r.saveBar.height);
       if (r?.warnBar) showWarnBar(r.warnBar.nonce, r.warnBar.height);
     }).catch(() => {});
