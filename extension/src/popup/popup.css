@@ -2,5 +2,46 @@
 @source "../";
 @source "../../../src/components/ui";
 
-html, body { width: 360px; min-height: 480px; margin: 0; }
-body { background: var(--bg); color: var(--fg); overflow-x: hidden; }
+html, body { width: 360px; min-height: 520px; margin: 0; }
+
+/* Soft ambient light behind the glass, so panels have something to refract (same palette as the site). */
+body {
+  color: var(--fg);
+  overflow-x: hidden;
+  background:
+    radial-gradient(90% 55% at 0% 0%, color-mix(in srgb, var(--primary) 24%, transparent), transparent 70%),
+    radial-gradient(80% 45% at 100% 100%, rgb(56 189 248 / 0.13), transparent 70%),
+    radial-gradient(60% 40% at 100% 20%, rgb(236 72 153 / 0.08), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/*
+ * Popup panes: the site's liquid-glass material (lens tint, blur and caustic rim) applied to the
+ * element itself rather than pseudo-elements, so scrolling lists keep their glass in place.
+ */
+.pane {
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: var(--liquid-glass-rim);
+}
+.dark .pane { background: rgb(255 255 255 / 0.045); }
+
+/* Rows inside panes: rounded highlight instead of hard dividers. */
+.pane-row { border-radius: 15px; transition: background-color 140ms ease; }
+.pane-row:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+
+/* Inputs sit on glass too. */
+.input {
+  border-radius: 999px;
+  padding: 0 18px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+.dark .input { background: rgb(255 255 255 / 0.05); }
+
+/* The fingerprint window is a normal window, not the 360px toolbar popup. */
+html.window-page, html.window-page body { width: auto; min-height: 100vh; }

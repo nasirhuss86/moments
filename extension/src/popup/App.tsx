@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Copy, ExternalLink, Fingerprint, KeyRound, Loader2, Lock, LogOut, RefreshCw, Search, ShieldCheck, UserRound as User } from '../../../src/components/ui/icons';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Copy, ExternalLink, Fingerprint, Globe, KeyRound, LayoutGrid, Loader2, Lock, LogOut, Monitor, Moon, RefreshCw, Search, ShieldCheck, Sun, UserRound as User } from '../../../src/components/ui/icons';
+import { Segmented } from '../../../src/components/ui/Primitives';
+import { isDark, onThemeChange, setThemePref, themePref } from '../shared/theme';
 import { generatePassword } from '../../../src/services/secrets';
 import { Logo } from '../../../src/components/ui/Logo';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
-import { IconBtn, send } from './rpc';
+import { IconBtn, Switch, Tile, send } from './rpc';
 import { AddAuthenticator, Codes } from './Codes';
 import { Saves } from './Saves';
 import { Health } from './Health';
@@ -42,17 +44,20 @@ export function App() {
   }, [state?.status]);
 
   return (
-    <div className="flex min-h-[480px] flex-col">
-      <header className="flex h-14 items-center gap-2 border-b border-line px-4">
+    <div className="flex min-h-[520px] flex-col">
+      <header className="flex h-16 items-center gap-2 px-4 pt-1">
         <Logo />
-        {state?.status === 'unlocked' && (
-          <div className="ml-auto flex items-center gap-1">
-            <IconBtn label="Lock" onClick={() => void run({ type: 'vault.lock' })}><Lock size={17} /></IconBtn>
-            <IconBtn label="Sign out of this browser" onClick={() => void run({ type: 'auth.signOut' })}><LogOut size={17} /></IconBtn>
-          </div>
-        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          <ThemeToggle />
+          {state?.status === 'unlocked' && (
+            <>
+              <IconBtn label="Lock" onClick={() => void run({ type: 'vault.lock' })}><Lock size={17} /></IconBtn>
+              <IconBtn danger label="Sign out of this browser" onClick={() => void run({ type: 'auth.signOut' })}><LogOut size={17} /></IconBtn>
+            </>
+          )}
+        </div>
       </header>
-      <main className="flex flex-1 flex-col p-4">
+      <main className="flex flex-1 flex-col px-4 pb-4">
         {!state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
           : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
@@ -63,6 +68,34 @@ export function App() {
   );
 }
 
+/** Theme: the same sun/moon toggle as the website header. */
+const useTheme = () => useSyncExternalStore(onThemeChange, () => `${themePref()}:${isDark()}`);
+
+function ThemeToggle() {
+  useTheme();
+  return (
+    <Segmented
+      label="Theme"
+      iconOnly
+      value={isDark() ? 'dark' : 'light'}
+      onChange={(v) => void setThemePref(v)}
+      options={[{ value: 'light', label: 'Light mode', icon: Sun }, { value: 'dark', label: 'Dark mode', icon: Moon }]}
+    />
+  );
+}
+
+function MatchSystemSetting() {
+  useTheme();
+  const system = themePref() === 'system';
+  return (
+    <SettingRow icon={<Monitor size={17} />} title="Match system theme" hint={system ? 'Follows your computer’s light or dark mode.' : `Always ${themePref()}. Turn on to follow your computer.`}>
+      <Switch checked={system} label="Match system theme" onChange={() => void setThemePref(system ? (isDark() ? 'dark' : 'light') : 'system')} />
+    </SettingRow>
+  );
+}
+
+const TABS = [['passwords', 'Passwords'], ['codes', '2FA'], ['saves', 'Saves'], ['health', 'Health']] as const;
+
 /** Unlocked view: Passwords and 2FA codes, plus confirming an authenticator scanned from the right-click menu. */
 function Unlocked({ state, entries, error }: { state: Extract<ExtensionState, { status: 'unlocked' }>; entries: EntrySummary[]; error: string }) {
   const [tab, setTab] = useState<'passwords' | 'codes' | 'saves' | 'health'>(location.hash === '#authenticator' ? 'codes' : 'passwords');
@@ -71,9 +104,10 @@ function Unlocked({ state, entries, error }: { state: Extract<ExtensionState, { 
   if (pending) return <AddAuthenticator pending={pending} onDone={() => { setPending(null); setTab('codes'); }} />;
   return (
     <div className="flex flex-1 flex-col gap-3">
-      <div className="flex gap-1 rounded-2xl bg-fg/[0.05] p-1" role="tablist">
-        {(['passwords', 'codes', 'saves', 'health'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 flex-1 rounded-xl text-[12.5px] font-semibold ${tab === t ? 'bg-surface text-fg shadow-sm' : 'text-muted'}`}>{t === 'passwords' ? 'Passwords' : t === 'codes' ? '2FA' : t === 'saves' ? 'Saves' : 'Health'}</button>
+      <div className="glass relative grid w-full !gap-0 p-1" role="tablist" style={{ gridTemplateColumns: `repeat(${TABS.length}, minmax(0, 1fr))` }}>
+        <span aria-hidden className="absolute inset-y-1 left-1 rounded-full bg-surface shadow-[0_1px_3px_rgb(30_26_80/0.12),0_0_0_0.5px_rgb(30_26_80/0.05)] transition-transform duration-300 ease-out-soft dark:bg-white/[0.14] dark:shadow-none" style={{ width: `calc((100% - 8px) / ${TABS.length})`, transform: `translateX(${TABS.findIndex(([t]) => t === tab) * 100}%)` }} />
+        {TABS.map(([t, label]) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative z-[1] h-8 rounded-full text-[12.5px] font-semibold transition-colors ${tab === t ? 'text-primary dark:text-fg' : 'text-muted hover:text-fg'}`}>{label}</button>
         ))}
       </div>
       {tab === 'passwords' ? <Entries state={state} entries={entries} error={error} /> : tab === 'codes' ? <Codes onPending={setPending} /> : tab === 'saves' ? <Saves /> : <Health />}
@@ -86,7 +120,7 @@ const ErrorText = ({ error }: { error: string }) => (error ? <p role="alert" cla
 
 function Primary({ busy, children, disabled }: { busy: boolean; children: React.ReactNode; disabled?: boolean }) {
   return (
-    <button type="submit" disabled={busy || disabled} className="btn-primary flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary text-[14.5px] font-semibold text-white disabled:opacity-60">
+    <button type="submit" disabled={busy || disabled} className="glass glass-primary h-11 w-full text-[14.5px] font-semibold">
       {busy && <Loader2 size={17} className="animate-spin" />}{children}
     </button>
   );
@@ -97,7 +131,8 @@ function SignIn({ busy, error, onSubmit }: { busy: boolean; error: string; onSub
   const [password, setPassword] = useState('');
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   return (
-    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(username.trim(), password, deviceName.trim()); setPassword(''); }}>
+    <form className="pane mt-2 flex flex-col gap-3 p-4" onSubmit={(e) => { e.preventDefault(); onSubmit(username.trim(), password, deviceName.trim()); setPassword(''); }}>
+      <Tile size="lg"><KeyRound size={22} /></Tile>
       <h1 className="text-[18px] font-bold text-fg">Sign in to Moments</h1>
       <p className="text-[13px] text-muted">Your password never leaves this browser. Keys are derived here, like on the website.</p>
       <input className="input" autoFocus autoComplete="username" placeholder="Username" aria-label="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -114,7 +149,8 @@ function SignIn({ busy, error, onSubmit }: { busy: boolean; error: string; onSub
 function Code({ busy, error, onSubmit, onCancel }: { busy: boolean; error: string; onSubmit: (code: string) => void; onCancel: () => void }) {
   const [code, setCode] = useState('');
   return (
-    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(code); }}>
+    <form className="pane mt-2 flex flex-col gap-3 p-4" onSubmit={(e) => { e.preventDefault(); onSubmit(code); }}>
+      <Tile size="lg"><ShieldCheck size={22} /></Tile>
       <h1 className="text-[18px] font-bold text-fg">Two-factor code</h1>
       <p className="text-[13px] text-muted">Enter the code from your authenticator app, or a recovery code.</p>
       <input className="input tracking-[0.2em]" autoFocus autoComplete="one-time-code" aria-label="Code" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -128,8 +164,8 @@ function Code({ busy, error, onSubmit, onCancel }: { busy: boolean; error: strin
 function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: string; busy: boolean; error: string; onSubmit: (p: string) => void; onSignOut: () => void }) {
   const [password, setPassword] = useState('');
   return (
-    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(password); setPassword(''); }}>
-      <span className="mx-auto mt-4 flex size-14 items-center justify-center rounded-[20px] bg-primary-soft text-primary"><Lock size={24} /></span>
+    <form className="pane mt-2 flex flex-col gap-3 p-5" onSubmit={(e) => { e.preventDefault(); onSubmit(password); setPassword(''); }}>
+      <Tile size="xl" className="mx-auto"><Lock size={26} /></Tile>
       <h1 className="text-center text-[18px] font-bold text-fg">Locked</h1>
       <p className="text-center text-[13px] text-muted">Signed in as <b className="text-fg">@{username}</b>. Enter your password to unlock.</p>
       <input className="input" type="password" autoFocus autoComplete="current-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -162,7 +198,7 @@ function BiometricUnlockButton() {
   useEffect(() => { void send({ type: 'prf.status' }).then((r) => setEnrolled(Boolean(r.ok && r.prf?.enrolled))); }, []);
   if (!available || !enrolled) return null;
   return (
-    <button type="button" className="flex h-10 items-center justify-center gap-2 rounded-full border border-line text-[13.5px] font-semibold text-fg hover:bg-fg/[0.05]" onClick={() => openBiometricWindow('unlock')}>
+    <button type="button" className="glass h-11 w-full text-[13.5px] font-semibold" onClick={() => openBiometricWindow('unlock')}>
       <Fingerprint size={16} /> Unlock with fingerprint or face
     </button>
   );
@@ -174,12 +210,23 @@ function BiometricSetting() {
   useEffect(() => { void send({ type: 'prf.status' }).then((r) => setEnrolled(Boolean(r.ok && r.prf?.enrolled))); }, []);
   if (!available || enrolled === null) return null;
   return (
-    <div className="flex items-start gap-2.5 text-[12.5px] text-muted">
-      <Fingerprint size={16} className="mt-0.5 shrink-0 text-primary" />
-      <span className="min-w-0 flex-1"><b className="font-semibold text-fg">Fingerprint or face unlock</b><br />{enrolled ? 'On for this browser. Your password still works.' : 'Use Windows Hello or Touch ID instead of your password.'}</span>
+    <SettingRow icon={<Fingerprint size={17} />} title="Fingerprint or face unlock" hint={enrolled ? 'On for this browser. Your password still works.' : 'Use Windows Hello or Touch ID instead of your password.'}>
       {enrolled
-        ? <button type="button" className="shrink-0 font-semibold text-danger" onClick={() => void send({ type: 'prf.remove' }).then(() => setEnrolled(false))}>Turn off</button>
-        : <button type="button" className="shrink-0 font-semibold text-primary" onClick={() => openBiometricWindow('setup')}>Set up</button>}
+        ? <button type="button" className="glass glass-danger h-8 px-3.5 text-[12.5px] font-semibold" onClick={() => void send({ type: 'prf.remove' }).then(() => setEnrolled(false))}>Turn off</button>
+        : <button type="button" className="glass h-8 px-3.5 text-[12.5px] font-semibold text-primary" onClick={() => openBiometricWindow('setup')}>Set up</button>}
+    </SettingRow>
+  );
+}
+
+function SettingRow({ icon, title, hint, children }: { icon: React.ReactNode; title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 px-2.5 py-2.5">
+      <Tile>{icon}</Tile>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-semibold text-fg">{title}</span>
+        <span className="block text-[11.5px] leading-snug text-muted">{hint}</span>
+      </span>
+      <span className="shrink-0">{children}</span>
     </div>
   );
 }
@@ -229,7 +276,7 @@ function Entries({ state, entries, error }: { state: Extract<ExtensionState, { s
     return (
       <Centered>
         <div className="text-center">
-          <ShieldCheck size={28} className="mx-auto text-primary" />
+          <Tile size="xl" className="mx-auto"><ShieldCheck size={26} /></Tile>
           <p className="mt-3 text-[14px] font-semibold text-fg">Set up your Secure Vault first</p>
           <p className="mt-1 text-[13px] text-muted">Open the Vault on the Moments website once, then come back.</p>
           <a className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-primary" href={`${API_BASE}/vault`} target="_blank" rel="noreferrer">Open Moments <ExternalLink size={13} /></a>
@@ -238,15 +285,15 @@ function Entries({ state, entries, error }: { state: Extract<ExtensionState, { s
     );
   }
   const Row = ({ e, onSite }: { e: EntrySummary; onSite?: boolean }) => (
-    <li className="flex items-center gap-2.5 px-3 py-2">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><KeyRound size={15} /></span>
+    <li className="pane-row flex items-center gap-2.5 px-2 py-1.5">
+      <Tile><KeyRound size={16} /></Tile>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13.5px] font-medium text-fg">{e.name || 'Untitled'}</span>
         <span className="block truncate text-[12px] text-muted">{e.maskedUsername || e.type.replace('_', ' ')}</span>
       </span>
       {e.type === 'login' && (
         <span className="flex shrink-0 items-center gap-0.5">
-          {onSite && <button type="button" className="h-7 rounded-full bg-primary px-2.5 text-[12px] font-semibold text-white" onClick={() => void fill(e.id)}>Fill</button>}
+          {onSite && <button type="button" className="glass glass-primary mr-0.5 h-8 px-3.5 text-[12.5px] font-semibold" onClick={() => void fill(e.id)}>Fill</button>}
           <IconBtn label={`Copy username for ${e.name}`} onClick={() => void copyField(e.id, 'username')}><User size={15} /></IconBtn>
           <IconBtn label={`Copy password for ${e.name}`} onClick={() => void copyField(e.id, 'password')}><Copy size={15} /></IconBtn>
         </span>
@@ -256,37 +303,47 @@ function Entries({ state, entries, error }: { state: Extract<ExtensionState, { s
   return (
     <div className="flex flex-1 flex-col gap-3">
       {site && (
-        <section>
-          <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle">On {site}</h2>
+        <section className="pane p-1.5">
+          <h2 className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5 text-[11.5px] font-semibold text-muted"><Globe size={13} aria-hidden /> On {site}</h2>
           {matches.length
-            ? <ul className="divide-y divide-line rounded-2xl border border-line">{matches.map((e) => <Row key={e.id} e={e} onSite />)}</ul>
-            : <p className="rounded-2xl border border-dashed border-line px-3 py-2.5 text-[12.5px] text-muted">No saved login for this site. Sign in normally and Moments offers to save it.</p>}
+            ? <ul>{matches.map((e) => <Row key={e.id} e={e} onSite />)}</ul>
+            : <p className="px-2.5 pb-2 text-[12.5px] leading-snug text-muted">No saved login for this site yet. Sign in normally and Moments offers to save it.</p>}
         </section>
       )}
-      <label className="search-field flex h-10 items-center gap-2 rounded-full px-3">
-        <Search size={16} className="text-muted" aria-hidden />
+      <label className="pane flex h-11 items-center gap-2.5 !rounded-full px-4 focus-within:ring-2 focus-within:ring-primary/30">
+        <Search size={17} className="text-muted" aria-hidden />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your vault" aria-label="Search your vault" className="min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-muted" />
       </label>
       <ErrorText error={error} />
-      <ul className="max-h-[220px] flex-1 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
-        {shown.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-muted">{entries.length ? 'No matches' : 'Your vault is empty'}</li>}
+      <ul className="pane max-h-[220px] flex-1 overflow-y-auto p-1.5">
+        {shown.length === 0 && (
+          <li className="flex flex-col items-center gap-2 px-3 py-5 text-center">
+            <Tile><LayoutGrid size={16} /></Tile>
+            <span className="text-[13px] font-semibold text-fg">{entries.length ? 'No matches' : 'Your vault is empty'}</span>
+            {!entries.length && <span className="text-[12px] text-muted">Logins you save while signing in show up here.</span>}
+          </li>
+        )}
         {shown.map((e) => <Row key={e.id} e={e} />)}
       </ul>
-      <div className="rounded-2xl border border-line px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg">{generated || 'Strong password generator'}</span>
-          {generated && <IconBtn label="Copy generated password" onClick={() => void copy(generated, 'Password')}><Copy size={15} /></IconBtn>}
-          <IconBtn label="Generate a password" onClick={generate}><RefreshCw size={15} /></IconBtn>
-        </div>
+      <div className="pane flex items-center gap-2.5 py-2 pl-2 pr-1.5">
+        <Tile><RefreshCw size={16} /></Tile>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-fg">Password generator</span>
+          <span className={`block truncate text-[12px] ${generated ? 'font-mono text-fg' : 'text-muted'}`}>{generated || '20 random characters'}</span>
+        </span>
+        {generated && <IconBtn label="Copy generated password" onClick={() => void copy(generated, 'Password')}><Copy size={15} /></IconBtn>}
+        <button type="button" aria-label="Generate a password" className="glass glass-primary h-8 px-3.5 text-[12.5px] font-semibold" onClick={generate}>{generated ? 'New' : 'Generate'}</button>
       </div>
-      <BiometricSetting />
-      {allSites !== null && (
-        <label className="flex items-start gap-2.5 text-[12.5px] text-muted">
-          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={allSites} onChange={() => void toggleAllSites()} />
-          <span><b className="font-semibold text-fg">Show Moments on every site</b><br />Adds the Moments icon to login fields and offers to save new logins. Without it, use Fill here or Ctrl+Shift+L.</span>
-        </label>
-      )}
-      {note && <p role="status" className="text-center text-[12px] font-medium text-primary">{note}</p>}
+      <div className="pane divide-y divide-fg/[0.06] p-1">
+        <MatchSystemSetting />
+        <BiometricSetting />
+        {allSites !== null && (
+          <SettingRow icon={<Globe size={17} />} title="Show Moments on every site" hint="Adds the Moments icon to login fields and offers to save new logins. Without it, use Fill or Ctrl+Shift+L.">
+            <Switch checked={allSites} label="Show Moments on every site" onChange={() => void toggleAllSites()} />
+          </SettingRow>
+        )}
+      </div>
+      {note && <p role="status" className="pane px-3 py-2 text-center text-[12px] font-medium text-primary">{note}</p>}
       <p className="text-center text-[11.5px] text-subtle">Locks after {state.autoLockMinutes} min without use · <a className="font-semibold text-primary" href={API_BASE} target="_blank" rel="noreferrer">Open Moments</a></p>
     </div>
   );

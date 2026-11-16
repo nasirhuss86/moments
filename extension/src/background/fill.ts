@@ -14,7 +14,7 @@
 import { b64u, randomBytes } from '../../../src/services/vault';
 import { createSecretEnvelope, generatePassword, updateSecretCiphertext, type SecretEntry } from '../../../src/services/secrets';
 import { api } from './api';
-import { invalidateIndex, isUnlocked, matchesFor, openEntry, secureKey, summaries, type IndexEntry } from './vault';
+import { invalidateIndex, isUnlocked, matchesFor, openEntry, secureKey, state, summaries, type IndexEntry } from './vault';
 import { codeFor, codesAllowed, copyFromBackground, getSettings } from './totp';
 import { breaches, forgetGuard, lookalikeFor, wrongSite } from './guard';
 import { parseWebUrl, registrableDomain } from '../shared/match';
@@ -30,10 +30,29 @@ const warnings = new Map<string, Warning>();
 /** Lookalike warnings already shown this session, per tab and site (memory only). */
 const lookalikeShown = new Set<string>();
 const WARN_HEIGHT = 132;
-interface Capture { nonce: string; tabId: number; url: URL; username: string; password: string; mode: 'save' | 'update'; entryId: string | null; expires: number }
+interface Capture { nonce: string; tabId: number; url: URL; username: string; password: string; mode: 'save' | 'update' | 'unlock'; signedIn: boolean; entryId: string | null; expires: number }
 
 const menus = new Map<string, MenuSession>();
 const captures = new Map<number, Capture>(); // by tab
+
+// Pending save prompts survive the service worker being put to sleep: they're mirrored in
+// chrome.storage.session (memory only, extension pages only, wiped when the browser closes).
+type StoredCapture = Omit<Capture, 'url'> & { url: string };
+let restored: Promise<void> | null = null;
+function restoreCaptures() {
+  restored ??= chrome.storage.session.get('captures').then(({ captures: v }) => {
+    for (const c of (Array.isArray(v) ? v : []) as StoredCapture[]) {
+      if (c.expires > Date.now() && !captures.has(c.tabId)) captures.set(c.tabId, { ...c, url: new URL(c.url) });
+    }
+  }, () => {});
+  return restored;
+}
+function persistCaptures() {
+  const live = [...captures.values()].filter((c) => c.expires > Date.now()).map((c) => ({ ...c, url: c.url.href }));
+  void chrome.storage.session.set({ captures: live }).catch(() => {});
+}
+function setCapture(c: Capture) { captures.set(c.tabId, c); persistCaptures(); }
+function dropCapture(tabId: number) { if (captures.delete(tabId)) persistCaptures(); }
 const nonce = () => b64u(randomBytes(24));
 const frameOf = (sender: chrome.runtime.MessageSender) => sharedFrameOf(sender, chrome.runtime.id);
 
@@ -49,6 +68,7 @@ async function neverSites(): Promise<string[]> {
 export async function handleContent(msg: ContentRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const f = frameOf(sender);
   if (!f) return { error: 'not a web page' };
+  await restoreCaptures();
   switch (msg.type) {
     case 'page.ready': {
       if (f.frameId !== 0) return {};
@@ -82,36 +102,72 @@ export async function handleContent(msg: ContentRequest, sender: chrome.runtime.
       return { nonce: n, height: Math.min(380, 52 + rows * 54 + generate + warn + 8) };
     }
     case 'capture.submit': {
-      if (!(await isUnlocked())) return {};
-      // A saved password typed on a site it isn't saved for: warn instead of offering to save it.
-      const hit = await wrongSite(msg.password, f.url).catch(() => null);
-      if (hit) {
-        const w = addWarning(f.tabId, f.url, { kind: 'wrong-site', site: registrableDomain(f.url.hostname), savedFor: hit.savedFor, entryName: hit.entryName }, hit.entryId);
-        void send(f.tabId, 0, { type: 'warnbar.show', nonce: w.nonce, height: WARN_HEIGHT }).catch(() => {});
-        return {};
-      }
       if ((await neverSites()).includes(f.url.origin)) return {};
       const username = msg.username.trim();
-      const matches = await matchesFor(f.url);
-      const same = matches.find((e) => e.usernames.some((u) => u.toLowerCase() === username.toLowerCase()));
-      let mode: Capture['mode'] = 'save';
-      if (same) {
-        const { entry } = await openEntry(same.id);
-        const unchanged = entry.type === 'login' && entry.password === msg.password;
-        if (unchanged) return {};
-        mode = 'update';
+      if (!(await isUnlocked())) {
+        // Like a browser password manager: still ask. Unlocking (or signing in) turns this into a normal save prompt.
+        const signedIn = (await state()).status === 'locked';
+        const c: Capture = { nonce: nonce(), tabId: f.tabId, url: f.url, username, password: msg.password, mode: 'unlock', signedIn, entryId: null, expires: Date.now() + CAPTURE_TTL };
+        setCapture(c);
+        void send(f.tabId, 0, { type: 'savebar.show', nonce: c.nonce, height: barHeight(c.mode) }).catch(() => {});
+        return {};
       }
-      const c: Capture = { nonce: nonce(), tabId: f.tabId, url: f.url, username, password: msg.password, mode, entryId: same?.id ?? null, expires: Date.now() + CAPTURE_TTL };
-      captures.set(f.tabId, c);
-      // Shown in the top frame; if the submit navigates away, the next page asks for it (page.ready).
-      void send(f.tabId, 0, { type: 'savebar.show', nonce: c.nonce, height: barHeight(c.mode) }).catch(() => {});
+      await offerSave(f.tabId, f.url, username, msg.password);
       return {};
     }
   }
 }
 
-/** The save bar has name/match inputs; the update bar doesn't. */
-const barHeight = (mode: 'save' | 'update') => (mode === 'save' ? 196 : 128);
+/** The save bar has name/match inputs; the update and unlock bars don't. */
+const barHeight = (mode: Capture['mode']) => (mode === 'save' ? 196 : 128);
+
+/** Decides what to offer for a submitted login (needs the vault unlocked) and shows the bar. */
+async function offerSave(tabId: number, url: URL, username: string, password: string) {
+  const shown = captures.get(tabId)?.nonce; // e.g. the "unlock to save" bar this replaces
+  const closeShown = () => { if (shown) void send(tabId, 0, { type: 'savebar.close', nonce: shown }).catch(() => {}); };
+  // A saved password typed on a site it isn't saved for: warn instead of offering to save it.
+  const hit = await wrongSite(password, url).catch(() => null);
+  if (hit) {
+    dropCapture(tabId);
+    closeShown();
+    const w = addWarning(tabId, url, { kind: 'wrong-site', site: registrableDomain(url.hostname), savedFor: hit.savedFor, entryName: hit.entryName }, hit.entryId);
+    void send(tabId, 0, { type: 'warnbar.show', nonce: w.nonce, height: WARN_HEIGHT }).catch(() => {});
+    return;
+  }
+  const matches = await matchesFor(url);
+  const same = matches.find((e) => e.usernames.some((u) => u.toLowerCase() === username.toLowerCase()));
+  let mode: Capture['mode'] = 'save';
+  if (same) {
+    const { entry } = await openEntry(same.id);
+    if (entry.type === 'login' && entry.password === password) {
+      // Already saved exactly like this.
+      dropCapture(tabId);
+      closeShown();
+      return;
+    }
+    mode = 'update';
+  }
+  const c: Capture = { nonce: nonce(), tabId, url, username, password, mode, signedIn: true, entryId: same?.id ?? null, expires: Date.now() + CAPTURE_TTL };
+  setCapture(c);
+  // Shown in the top frame; if the submit navigates away, the next page asks for it (page.ready).
+  void send(tabId, 0, { type: 'savebar.show', nonce: c.nonce, height: barHeight(c.mode) }).catch(() => {});
+}
+
+/** After unlocking or signing in: turn "unlock to save" prompts into real save/update prompts. */
+export async function resumeCaptures() {
+  await restoreCaptures();
+  if (!(await isUnlocked())) return;
+  for (const c of [...captures.values()]) {
+    if (c.mode !== 'unlock') continue;
+    dropCapture(c.tabId);
+    if (c.expires < Date.now()) continue;
+    // Only if the tab is still on that site.
+    const tab = await chrome.tabs.get(c.tabId).catch(() => null);
+    const here = tab?.url ? parseWebUrl(tab.url) : null;
+    if (!here || registrableDomain(here.hostname) !== registrableDomain(c.url.hostname)) continue;
+    await offerSave(c.tabId, c.url, c.username, c.password).catch(() => {});
+  }
+}
 
 // --- In-page UI messages (extension-origin iframe) -----------------------------------------------
 
@@ -128,6 +184,7 @@ function captureFor(msg: InlineRequest, sender: chrome.runtime.MessageSender) {
 }
 
 export async function handleInline(msg: InlineRequest, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  await restoreCaptures();
   switch (msg.type) {
     case 'inline.menu': {
       const m = menuFor(msg, sender);
@@ -175,8 +232,8 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
       // Offer to save straight away, so the password isn't lost if the sign-up fails.
       const username = typeof reply?.username === 'string' ? reply.username.slice(0, 256) : '';
       const existing = (await matchesFor(m.url)).find((e) => username && e.usernames.some((u) => u.toLowerCase() === username.toLowerCase()));
-      const c: Capture = { nonce: nonce(), tabId: m.tabId, url: m.url, username, password, mode: existing ? 'update' : 'save', entryId: existing?.id ?? null, expires: Date.now() + CAPTURE_TTL };
-      captures.set(m.tabId, c);
+      const c: Capture = { nonce: nonce(), tabId: m.tabId, url: m.url, username, password, mode: existing ? 'update' : 'save', signedIn: true, entryId: existing?.id ?? null, expires: Date.now() + CAPTURE_TTL };
+      setCapture(c);
       await send(m.tabId, 0, { type: 'savebar.show', nonce: c.nonce, height: barHeight(c.mode) }).catch(() => {});
       return { ok: true };
     }
@@ -189,14 +246,20 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
       const c = captureFor(msg, sender);
       const site = registrableDomain(c.url.hostname);
       // Breach check: only a 5-character SHA-1 prefix leaves the browser (null if the service is unreachable).
-      return { mode: c.mode, site, origin: c.url.origin, username: c.username, suggestedName: site.charAt(0).toUpperCase() + site.slice(1), breaches: await breaches(c.password) } satisfies SaveInfo;
+      return { mode: c.mode, signedIn: c.signedIn, site, origin: c.url.origin, username: c.username, suggestedName: site.charAt(0).toUpperCase() + site.slice(1), breaches: await breaches(c.password) } satisfies SaveInfo;
     }
     case 'inline.save.decide': {
       const c = captureFor(msg, sender);
+      if (msg.action === 'unlock') {
+        // Open the toolbar popup to unlock / sign in; the prompt stays and updates once unlocked.
+        await chrome.action.openPopup().catch(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 380, height: 640 }));
+        return { ok: true };
+      }
+      if (c.mode === 'unlock' && (msg.action === 'save' || msg.action === 'update')) throw new Error('Unlock Moments first.');
       // Close the bar only once the decision is carried out; a failed save stays visible with its error.
       const finish = (delay: number) => {
-        captures.delete(c.tabId);
-        setTimeout(() => void send(c.tabId, 0, { type: 'savebar.close' }).catch(() => {}), delay);
+        dropCapture(c.tabId);
+        setTimeout(() => void send(c.tabId, 0, { type: 'savebar.close', nonce: c.nonce }).catch(() => {}), delay);
         return { ok: true };
       };
       if (msg.action === 'dismiss') return finish(0);
@@ -273,6 +336,7 @@ export async function syncContentScripts() {
 export function forgetPending() {
   menus.clear();
   captures.clear();
+  persistCaptures();
   warnings.clear();
   lookalikeShown.clear();
   forgetGuard();
@@ -295,7 +359,7 @@ export async function handleWarning(msg: Extract<InlineRequest, { type: 'inline.
   const w = warningByNonce(msg, sender);
   if (msg.type === 'inline.warn.info') return w.info;
   warnings.delete(w.nonce);
-  void send(w.tabId, 0, { type: 'warnbar.close' }).catch(() => {});
+  void send(w.tabId, 0, { type: 'warnbar.close', nonce: w.nonce }).catch(() => {});
   if (msg.action === 'leave') {
     // Going "back" would often land on the same suspicious site (its login page), so leave it entirely.
     await chrome.tabs.update(w.tabId, { url: 'chrome://newtab/' }).catch(() => chrome.tabs.update(w.tabId, { url: 'about:blank' }));

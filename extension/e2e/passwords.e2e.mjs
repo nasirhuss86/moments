@@ -186,7 +186,7 @@ try {
   assert.ok(prompts <= 1, 'one prompt per submit');
 
   await popup.navigate(`chrome-extension://${id}/popup.html`);
-  await popup.waitFor(`document.body.textContent.includes('Strong password generator')`, 'popup list');
+  await popup.waitFor(`document.body.textContent.includes('Password generator')`, 'popup list');
   await shot(popup, 'popup');
 
   // 8. Popup: matches for the current tab and a fill without the inline menu.

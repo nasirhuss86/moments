@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './inline.css';
 import { AlertTriangle, KeyRound, Loader2, Lock, RefreshCw, ShieldCheck, X } from '../../../src/components/ui/icons';
 import { LogoMark } from '../../../src/components/ui/Logo';
+import { initTheme } from '../shared/theme';
 import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from '../shared/protocol';
 
 /**
@@ -11,8 +12,7 @@ import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from
  * the background decides which tab/frame/site that nonce belongs to.
  */
 
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
-document.documentElement.classList.toggle('dark', dark.matches);
+initTheme();
 
 const [mode, nonce] = location.hash.slice(1).split(':');
 
@@ -120,16 +120,40 @@ function SaveBar() {
   const [done, setDone] = useState('');
   useEffect(() => { void send<SaveInfo>({ type: 'inline.save.info' }).then((i) => { setInfo(i); setName(i.suggestedName); }, (e: Error) => setError(e.message)); }, []);
 
-  const decide = async (action: 'save' | 'update' | 'never' | 'dismiss') => {
+  const [waiting, setWaiting] = useState(false);
+  const decide = async (action: 'save' | 'update' | 'never' | 'dismiss' | 'unlock') => {
     setBusy(true); setError('');
     try {
       await send({ type: 'inline.save.decide', action, name, matchRule: rule });
       if (action === 'save' || action === 'update') setDone(action === 'save' ? 'Saved to Moments' : 'Password updated');
+      if (action === 'unlock') { setWaiting(true); setBusy(false); }
     } catch (e) { setError((e as Error).message); setBusy(false); }
   };
 
   if (done) return <Shell><p className="flex flex-1 items-center justify-center gap-2 p-4 font-semibold text-fg"><ShieldCheck size={16} className="text-primary" />{done}</p></Shell>;
   if (!info) return <Shell><p className="p-4 text-muted">{error || 'Loading…'}</p></Shell>;
+  if (info.mode === 'unlock') {
+    // Submitted while the extension was locked or signed out: ask anyway, like a browser password manager.
+    return (
+      <Shell>
+        <div className="flex items-start gap-2.5 p-3 pb-2">
+          <LogoMark className="mt-0.5 h-[15px] w-[22px] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-fg">Save this password in Moments?</p>
+            <p className="truncate text-[12.5px] text-muted">{info.username || 'No username'} on {info.site}</p>
+            <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted"><Lock size={12} />{waiting ? (info.signedIn ? 'Unlock in the Moments window. This prompt updates once you do.' : 'Sign in in the Moments window. This prompt updates once you do.') : (info.signedIn ? 'Moments is locked.' : 'This browser isn’t signed in to Moments.')}</p>
+          </div>
+          <button type="button" aria-label="Close" className="ghost size-7 shrink-0 text-muted" onClick={() => void decide('dismiss')}><X size={15} /></button>
+        </div>
+        {error && <p className="px-3 pt-1 text-[12px] text-danger">{error}</p>}
+        <div className="mt-auto flex items-center gap-2 p-3">
+          <button type="button" disabled={busy} className="text-[12.5px] font-medium text-muted hover:text-fg" onClick={() => void decide('never')}>Never for this site</button>
+          <button type="button" disabled={busy} className="ml-auto h-9 rounded-full px-3 text-[13px] font-semibold text-fg hover:bg-fg/[0.06]" onClick={() => void decide('dismiss')}>Not now</button>
+          <button type="button" disabled={busy} className="glass glass-primary h-9 px-4 text-[13px] font-semibold" onClick={() => void decide('unlock')}>{info.signedIn ? 'Unlock to save' : 'Sign in to save'}</button>
+        </div>
+      </Shell>
+    );
+  }
   return (
     <Shell>
       <div className="flex items-start gap-2.5 p-3 pb-2">
@@ -155,7 +179,7 @@ function SaveBar() {
       <div className="mt-auto flex items-center gap-2 p-3">
         <button type="button" disabled={busy} className="text-[12.5px] font-medium text-muted hover:text-fg" onClick={() => void decide('never')}>Never for this site</button>
         <button type="button" disabled={busy} className="ml-auto h-9 rounded-full px-3 text-[13px] font-semibold text-fg hover:bg-fg/[0.06]" onClick={() => void decide('dismiss')}>Not now</button>
-        <button type="button" disabled={busy} className="h-9 rounded-full bg-primary px-4 text-[13px] font-semibold text-white disabled:opacity-60" onClick={() => void decide(info.mode)}>{info.mode === 'save' ? 'Save' : 'Update'}</button>
+        <button type="button" disabled={busy} className="glass glass-primary h-9 px-4 text-[13px] font-semibold" onClick={() => void decide(info.mode)}>{info.mode === 'save' ? 'Save' : 'Update'}</button>
       </div>
     </Shell>
   );

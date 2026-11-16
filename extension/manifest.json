@@ -15,7 +15,7 @@
   "host_permissions": ["__API_ORIGIN__/*"],
   "optional_host_permissions": ["<all_urls>"],
   "web_accessible_resources": [
-    { "resources": ["inline.html", "assets/*", "icons/*"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }
+    { "resources": ["inline.html", "assets/*"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }
   ],
   "commands": {
     "fill-login": { "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" }, "description": "Fill the saved login for this site" }

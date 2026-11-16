@@ -184,9 +184,10 @@ export type ToContent =
   | { type: 'fill.otp'; fieldId: string; code: string }
   | { type: 'menu.close' }
   | { type: 'savebar.show'; nonce: string; height: number }
-  | { type: 'savebar.close' }
+  /** Closes that bar only if it's still the one showing (`nonce`), so a late close can't hide a newer prompt. */
+  | { type: 'savebar.close'; nonce: string }
   | { type: 'warnbar.show'; nonce: string; height: number }
-  | { type: 'warnbar.close' };
+  | { type: 'warnbar.close'; nonce: string };
 
 const FIELD_ID = /^f[0-9a-z]{1,12}$/;
 
@@ -219,7 +220,7 @@ export type InlineRequest =
   | { v: 1; type: 'inline.generate'; nonce: string; force: boolean }
   | { v: 1; type: 'inline.close'; nonce: string }
   | { v: 1; type: 'inline.save.info'; nonce: string }
-  | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss'; name: string; matchRule: 'domain' | 'hostname' | 'exact' }
+  | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss' | 'unlock'; name: string; matchRule: 'domain' | 'hostname' | 'exact' }
   | { v: 1; type: 'inline.warn.info'; nonce: string }
   | { v: 1; type: 'inline.warn.decide'; nonce: string; action: 'leave' | 'trust' | 'dismiss' };
 
@@ -232,7 +233,8 @@ export type InlineMenu =
   | { locked: true }
   | { locked: false; site: string; formKind: FormKindWire; entries: EntrySummary[]; warning: FrameWarning | null };
 
-export interface SaveInfo { mode: 'save' | 'update'; site: string; origin: string; username: string; suggestedName: string; breaches: number | null }
+/** `unlock`: the extension was locked or signed out when you submitted; unlocking turns it into save/update. */
+export interface SaveInfo { mode: 'save' | 'update' | 'unlock'; signedIn: boolean; site: string; origin: string; username: string; suggestedName: string; breaches: number | null }
 
 const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
 const ENTRY_ID = /^s_[A-Za-z0-9_-]{12,64}$/;
@@ -258,7 +260,7 @@ export function parseInlineRequest(raw: unknown): InlineRequest | null {
     case 'inline.generate':
       return { v: 1, type: 'inline.generate', nonce, force: m.force === true };
     case 'inline.save.decide': {
-      const actions = ['save', 'update', 'never', 'dismiss'];
+      const actions = ['save', 'update', 'never', 'dismiss', 'unlock'];
       const rules = ['domain', 'hostname', 'exact'];
       if (!actions.includes(m.action as string) || !isStr(m.name, 120) || !rules.includes(m.matchRule as string)) return null;
       return { v: 1, type: 'inline.save.decide', nonce, action: m.action as 'save', name: m.name, matchRule: m.matchRule as 'domain' };

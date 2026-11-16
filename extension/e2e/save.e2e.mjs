@@ -70,7 +70,7 @@ try {
   await popup.eval(typeInto('input[aria-label="Username"]', username));
   await popup.eval(typeInto('input[aria-label="Password"]', password));
   await popup.eval(`document.querySelector('form').requestSubmit(), true`);
-  await popup.waitFor(`document.body.textContent.includes('Strong password generator') || document.body.textContent.includes('Set up your Secure Vault')`, 'unlocked', 60_000);
+  await popup.waitFor(`document.body.textContent.includes('Password generator') || document.body.textContent.includes('Set up your Secure Vault')`, 'unlocked', 60_000);
   const bg = (msg) => popup.eval(`chrome.runtime.sendMessage(${JSON.stringify({ v: 1, ...msg })})`);
   async function waitJob(title, statuses = ['done']) {
     const end = Date.now() + 60_000;

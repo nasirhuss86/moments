@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, ShieldCheck } from '../../../src/components/ui/icons';
 import type { HealthItem, HealthReport } from '../shared/protocol';
-import { send } from './rpc';
+import { Tile, send } from './rpc';
 
 function Section({ title, hint, items, tone = 'warn' }: { title: [string, string]; hint: string; items: (HealthItem & { count?: number })[]; tone?: 'warn' | 'info' }) {
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
   return (
-    <li className="px-3 py-2.5">
+    <li className="pane-row px-2.5 py-2">
       <button type="button" className="flex w-full items-center gap-2.5 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className={`flex size-8 shrink-0 items-center justify-center rounded-[10px] ${tone === 'warn' ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'bg-primary-soft text-primary'}`}><AlertTriangle size={15} /></span>
+        <Tile tone={tone === 'warn' ? 'warn' : 'primary'}><AlertTriangle size={16} /></Tile>
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-semibold text-fg">{items.length} {items.length === 1 ? title[0] : title[1]}</span>
           <span className="block text-[12px] text-muted">{hint}</span>
         </span>
       </button>
-      {open && <ul className="mt-2 flex flex-col gap-1 pl-10 text-[12.5px] text-fg">{items.map((i) => <li key={i.id} className="truncate">{i.name}{i.count ? <span className="text-danger"> · {i.count.toLocaleString()} breaches</span> : null}</li>)}</ul>}
+      {open && <ul className="mt-2 flex flex-col gap-1 pl-[46px] text-[12.5px] text-fg">{items.map((i) => <li key={i.id} className="truncate">{i.name}{i.count ? <span className="text-danger"> · {i.count.toLocaleString()} breaches</span> : null}</li>)}</ul>}
     </li>
   );
 }
@@ -37,8 +37,8 @@ export function Health() {
     <div className="flex flex-col gap-3">
       {!report && <div className="flex justify-center py-8"><Loader2 className="animate-spin text-muted" /></div>}
       {report && (
-        <div className="flex items-center gap-3 rounded-2xl border border-line p-3">
-          <span className={`flex size-10 items-center justify-center rounded-[12px] ${issues ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'bg-emerald-500/15 text-emerald-600'}`}>{issues ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}</span>
+        <div className="pane flex items-center gap-3 p-3.5">
+          <Tile size="lg" tone={issues ? 'warn' : 'ok'}>{issues ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}</Tile>
           <div>
             <p className="text-[14px] font-semibold text-fg">{issues ? `${issues} thing${issues === 1 ? '' : 's'} to improve` : 'Looking good'}</p>
             <p className="text-[12px] text-muted">{report.total} logins checked on this device</p>
@@ -46,7 +46,7 @@ export function Health() {
         </div>
       )}
       {report && issues > 0 && (
-        <ul className="divide-y divide-line rounded-2xl border border-line">
+        <ul className="pane p-1.5">
           <Section title={['breached password', 'breached passwords']} hint="Seen in public data breaches. Change these first." items={report.breached ?? []} />
           <Section title={['reused password', 'reused passwords']} hint="One leak would unlock several accounts." items={report.reused} />
           <Section title={['weak password', 'weak passwords']} hint="Short or simple. Use a generated one." items={report.weak} />
@@ -54,7 +54,7 @@ export function Health() {
           <Section title={['password older than a year', 'passwords older than a year']} hint="Consider rotating important ones." items={report.old} tone="info" />
         </ul>
       )}
-      <button type="button" disabled={!!busy} onClick={() => void run(true)} className="flex h-10 items-center justify-center gap-2 rounded-full border border-line text-[13.5px] font-semibold text-fg hover:bg-fg/[0.05] disabled:opacity-60">
+      <button type="button" disabled={!!busy} onClick={() => void run(true)} className="glass h-11 w-full text-[13.5px] font-semibold">
         {busy === 'breaches' ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />} Check all for breaches
       </button>
       <p className="text-center text-[11.5px] leading-relaxed text-subtle">Breach checks send only the first 5 characters of each password’s SHA-1 hash to Have I Been Pwned. Your passwords never leave this browser.</p>

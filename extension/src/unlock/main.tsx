@@ -5,7 +5,9 @@ import { CheckCircle2, Fingerprint, Loader2 } from '../../../src/components/ui/i
 import { Logo } from '../../../src/components/ui/Logo';
 import { b64u, fromB64u } from '../../../src/services/vault';
 import type { PrfStatus } from '../shared/protocol';
-import { send } from '../popup/rpc';
+import { Tile, send } from '../popup/rpc';
+import { GlassFilter } from '../../../src/components/ui/GlassFilter';
+import { initTheme } from '../shared/theme';
 
 /**
  * Fingerprint/face unlock window (Phase 7.5). Runs in its own small window because the system
@@ -13,8 +15,8 @@ import { send } from '../popup/rpc';
  * The passkey is bound to the extension and never registered with Moments: it unlocks keys, it
  * doesn't sign you in.
  */
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
-document.documentElement.classList.toggle('dark', dark.matches);
+initTheme();
+document.documentElement.classList.add('window-page');
 const mode = new URLSearchParams(location.search).get('mode') === 'setup' ? 'setup' : 'unlock';
 
 const prfFirst = (cred: PublicKeyCredential) => {
@@ -81,19 +83,21 @@ function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-bg p-6 text-center">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-5 text-center">
       <Logo />
-      <span className="flex size-16 items-center justify-center rounded-[22px] bg-primary-soft text-primary">{done ? <CheckCircle2 size={30} /> : <Fingerprint size={30} />}</span>
+      <div className="pane flex w-full flex-col items-center gap-3.5 px-5 py-6">
+      <Tile size="xl" tone={done ? 'ok' : 'primary'}>{done ? <CheckCircle2 size={30} /> : <Fingerprint size={30} />}</Tile>
       <h1 className="text-[18px] font-bold text-fg">{done || (mode === 'setup' ? 'Unlock with fingerprint or face' : 'Unlock Moments')}</h1>
       {!done && <p className="max-w-[300px] text-[13px] text-muted">{mode === 'setup' ? 'Use Windows Hello or Touch ID instead of typing your password. Your keys are wrapped on this device; nothing new is sent to Moments.' : 'Confirm with Windows Hello or Touch ID.'}</p>}
       {error && <p role="alert" className="max-w-[300px] text-[12.5px] font-medium text-danger">{error}</p>}
       {!done && (
-        <button type="button" disabled={busy || !status} onClick={() => void run()} className="flex h-11 w-full max-w-[280px] items-center justify-center gap-2 rounded-full bg-primary text-[14.5px] font-semibold text-white disabled:opacity-60">
+        <button type="button" disabled={busy || !status} onClick={() => void run()} className="glass glass-primary mt-1 h-11 w-full text-[14.5px] font-semibold">
           {busy ? <Loader2 size={17} className="animate-spin" /> : <Fingerprint size={17} />}{mode === 'setup' ? 'Set up' : 'Continue'}
         </button>
       )}
+      </div>
     </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><GlassFilter /><App /></StrictMode>);

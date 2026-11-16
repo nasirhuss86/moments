@@ -138,12 +138,26 @@ function start() {
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.innerHTML = `
     <style>
-      .icon { position: fixed; width: 22px; height: 22px; border: 0; padding: 0; margin: 0; border-radius: 6px; cursor: pointer;
-        background: #fff center / 16px 16px no-repeat; box-shadow: 0 0 0 1px rgba(73,56,245,.25), 0 1px 3px rgba(0,0,0,.15); display: none; }
-      .icon:hover { box-shadow: 0 0 0 2px rgba(73,56,245,.6); }
+      .icon { position: fixed; width: 24px; height: 24px; border: 0; padding: 0; margin: 0; border-radius: 8px; cursor: pointer;
+        display: none; align-items: center; justify-content: center; background: rgba(255,255,255,.92);
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 0 0 1px rgba(73,56,245,.22), 0 2px 6px rgba(20,16,60,.18); transition: box-shadow .15s ease, transform .15s ease; }
+      .icon:hover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 0 0 2px rgba(73,56,245,.55), 0 2px 8px rgba(20,16,60,.22); transform: scale(1.06); }
+      .icon svg { width: 17px; height: 12px; display: block; pointer-events: none; }
       iframe { position: fixed; border: 0; border-radius: 14px; box-shadow: 0 12px 40px rgba(20,16,60,.28), 0 0 0 1px rgba(20,16,60,.08); background: transparent; color-scheme: normal; display: none; }
     </style>
-    <button class="icon" type="button" aria-label="Moments: fill a saved login" title="Moments"></button>
+    <button class="icon" type="button" aria-label="Moments: fill a saved login" title="Moments">
+      <svg viewBox="0 0 40 28" aria-hidden="true">
+        <defs>
+          <linearGradient id="mk-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a69cff"/><stop offset="1" stop-color="#7a6cfb"/></linearGradient>
+          <linearGradient id="mk-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b4bf8"/><stop offset="1" stop-color="#3b2ae2"/></linearGradient>
+        </defs>
+        <g stroke-linejoin="round" stroke-width="3">
+          <polygon points="25.5,6.5 38,26 13,26" fill="url(#mk-b)" stroke="url(#mk-b)"/>
+          <polygon points="14.5,3 27.5,26 1.5,26" fill="url(#mk-f)" stroke="url(#mk-f)"/>
+        </g>
+        <polygon points="14.5,3.2 18.6,10.5 16.4,9.4 14.5,11 12.6,9.4 10.4,10.5" fill="#fff" fill-opacity=".92"/>
+      </svg>
+    </button>
     <iframe class="menu" title="Moments" allow="clipboard-write"></iframe>
     <iframe class="save" title="Moments"></iframe>
     <iframe class="warn" title="Moments security warning"></iframe>`;
@@ -151,17 +165,24 @@ function start() {
   const menu = shadow.querySelector<HTMLIFrameElement>('.menu')!;
   const saveBar = shadow.querySelector<HTMLIFrameElement>('.save')!;
   const warnBar = shadow.querySelector<HTMLIFrameElement>('.warn')!;
-  icon.style.backgroundImage = `url("${chrome.runtime.getURL('icons/icon32.png')}")`;
   const attach = () => { if (!host.isConnected) document.documentElement.appendChild(host); };
 
   let target: HTMLInputElement | null = null;
 
+  // Keep the icon on its field while the page changes (single-page apps swap whole views without
+  // scrolling or resizing). Checks are batched to one per animation frame.
+  let raf = 0;
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; placeIcon(); }); };
+  const watcher = new MutationObserver(schedule);
+  const watch = () => watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+
   function placeIcon() {
-    if (!target || !target.isConnected || !visible(target)) { icon.style.display = 'none'; return; }
+    if (target && !target.isConnected) { target = null; watcher.disconnect(); closeMenu(); } // the field is gone
+    if (!target || !visible(target)) { icon.style.display = 'none'; return; }
     const r = target.getBoundingClientRect();
-    icon.style.left = `${Math.round(r.right - 28)}px`;
-    icon.style.top = `${Math.round(r.top + (r.height - 22) / 2)}px`;
-    icon.style.display = 'block';
+    icon.style.left = `${Math.round(r.right - 32)}px`;
+    icon.style.top = `${Math.round(r.top + (r.height - 24) / 2)}px`;
+    icon.style.display = 'flex';
     if (menu.style.display === 'block') placeMenu(r);
   }
 
@@ -183,6 +204,7 @@ function start() {
     if (el instanceof HTMLInputElement && interesting(el)) {
       attach();
       target = el;
+      watch();
       placeIcon();
     }
   }, true);
@@ -272,9 +294,9 @@ function start() {
       case 'fill.generated': sendResponse({ username: fillGenerated(String(msg.fieldId), String(msg.password ?? '')) }); return false;
       case 'menu.close': closeMenu(); break;
       case 'savebar.show': showSaveBar(String(msg.nonce), Number(msg.height) || 196); break;
-      case 'savebar.close': saveBar.style.display = 'none'; saveBar.removeAttribute('src'); break;
+      case 'savebar.close': if (saveBar.getAttribute('src')?.endsWith(`:${String(msg.nonce)}`)) { saveBar.style.display = 'none'; saveBar.removeAttribute('src'); } break;
       case 'warnbar.show': showWarnBar(String(msg.nonce), Number(msg.height) || 132); break;
-      case 'warnbar.close': warnBar.style.display = 'none'; warnBar.removeAttribute('src'); break;
+      case 'warnbar.close': if (warnBar.getAttribute('src')?.endsWith(`:${String(msg.nonce)}`)) { warnBar.style.display = 'none'; warnBar.removeAttribute('src'); } break;
     }
     sendResponse({});
     return false;
