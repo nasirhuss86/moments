@@ -8,6 +8,7 @@ import { findSecretDuplicates, parseSecretImport } from '../../services/secrets'
 import { decryptSecretsExport, encryptSecretsExport, secretsToCsv, validateExportPassword } from '../../services/secretExport';
 import { derivePasswordKeys } from '../../services/vault';
 import { post } from '../../services/api';
+import { stepUpWithAuthKey } from '../../services/stepUp';
 import { registerSecureObjectUrl } from '../../services/secureVault';
 import type { Account } from '../../types';
 
@@ -99,7 +100,8 @@ export function SecretExportSheet({ open, mode, entries, account, onClose, onDon
         if (!account?.username) throw new Error('Sign in again before exporting.');
         const kdf = await post<{ kdfSalt: string; kdfIterations: number }>('/auth/prelogin', { username: account.username });
         const { authKey } = await derivePasswordKeys(password, kdf.kdfSalt, kdf.kdfIterations);
-        await post('/me/verify-password', { authKey });
+        // Counts as the step-up the export needs (asks for a 2FA code if enabled).
+        await stepUpWithAuthKey(authKey);
         content = secretsToCsv(entries);
         filename = `moments-secrets-${new Date().toISOString().slice(0, 10)}.csv`;
         mime = 'text/csv;charset=utf-8';

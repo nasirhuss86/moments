@@ -4,6 +4,7 @@ import { streamBlob } from './items';
 import { recordSecurityEvent } from '../security';
 import { notifyOnce, SHARE_DOWNLOAD_THROTTLE_MS, SHARE_VIEW_THROTTLE_MS, viewerIsOwner } from '../notifications';
 import { emitWebhook } from '../webhooks';
+import { checkStepUp } from '../stepup';
 
 interface ShareRow {
   id: string;
@@ -61,6 +62,7 @@ shares.post('/shares', async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
   const keyScope = b.keyScope === 'secure' ? 'secure' : 'vault';
+  if (keyScope === 'secure') await checkStepUp(c);
 
   if (b.kind === 'album') {
     if (keyScope !== 'vault' || b.oneTime || b.watermark) fail(400, 'Album links use regular library sharing');

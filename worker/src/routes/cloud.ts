@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { body, fail, newId, now, requireAuth, safeEqual, sha256Hex, str, type App, type Ctx } from '../lib';
 import { recordSecurityEvent } from '../security';
+import { checkStepUp } from '../stepup';
 import { createCloudProviderAdapter, matchesCloudFileType } from '../cloud/providers.mjs';
 import { createOAuthState, createPkcePair, parseOAuthState } from '../cloud/oauth-state.mjs';
 import { failureTransition, progressTransition, summarizeFileStats } from '../cloud/transfer-policy.mjs';
@@ -200,6 +201,7 @@ cloud.get('/cloud/connections', async (c) => {
 });
 
 cloud.post('/cloud/:provider/connect', async (c) => {
+  await checkStepUp(c);
   const provider = providerName(c.req.param('provider'));
   const credentials = configFor(provider, c.env);
   if (!credentials) fail(503, `${PROVIDER_LABEL[provider]} is not configured on this server.`);
@@ -304,6 +306,7 @@ cloud.get('/cloud/connections/:id/browser-token', async (c) => {
 
 cloud.delete('/cloud/connections/:id', async (c) => {
   const row = await ownConnection(c, c.req.param('id'));
+  await checkStepUp(c);
   const tokens = JSON.parse(await open(c.env, row.token_enc)) as SavedTokens;
   const send = providerFetch(c.env);
   try {

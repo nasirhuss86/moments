@@ -6,10 +6,12 @@ const api = `${origin.replace(/\/$/, '')}/api`;
 const appHeaders = { 'content-type': 'application/json', 'x-moments': '1' };
 const authKey = 'example-not-real-auth-key-for-secrets-test';
 const makeUser = () => `secretstest${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`.slice(0, 24);
+const stepUps = new Map(); // Phase 6.4 step-up tokens by session cookie
 async function request(path, { method = 'GET', body, cookie, authorization } = {}) {
   const headers = new Headers(appHeaders);
   if (cookie) headers.set('cookie', cookie);
   if (authorization) headers.set('authorization', authorization);
+  if (cookie && stepUps.has(cookie)) headers.set('x-step-up', stepUps.get(cookie));
   const response = await fetch(`${api}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const data = await response.json().catch(() => null);
   return { response, data, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null };
@@ -26,6 +28,14 @@ async function signup() {
 }
 const owner = await signup();
 const other = await signup();
+async function stepUp(cookie, key = authKey, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+assert.equal((await request('/me/security/events', { method: 'POST', cookie: owner.cookie, body: { type: 'secure_vault_export' } })).response.status, 403, 'export needs a step-up');
+await stepUp(owner.cookie);
 const auditWrite = await request('/me/security/events', { method: 'POST', cookie: owner.cookie, body: { type: 'secure_vault_export' } });
 status(auditWrite, 200, 'session can record an allowlisted export event');
 const auditRead = await request('/me/security/events', { cookie: owner.cookie });

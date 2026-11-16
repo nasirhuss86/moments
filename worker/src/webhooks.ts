@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from './env';
 import { body, fail, newId, now, requireAuth, toHex, type App, type Ctx } from './lib';
 import { notifyOnce } from './notifications';
+import { checkStepUp } from './stepup';
 
 /**
  * Signed outgoing webhooks (Phase 6.3).
@@ -266,6 +267,7 @@ webhooks.get('/webhooks', async (c) => {
 });
 
 webhooks.post('/webhooks', async (c) => {
+  await checkStepUp(c);
   const b = await body<{ url?: unknown; events?: unknown }>(c);
   const url = validUrl(c, b.url);
   const events = parseEvents(b.events);

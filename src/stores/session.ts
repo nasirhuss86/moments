@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Account } from '../types';
-import { ApiError, get, post } from '../services/api';
+import { ApiError, get, post, setStepUpToken } from '../services/api';
 import { clearMediaCache } from '../services/media';
 import { keyring } from '../services/keyring';
 import { b64u, derivePasswordKeys, encryptBytes, importAes, KDF_ITERATIONS, keystore, openVault, randomBytes, wrapRaw } from '../services/vault';
@@ -91,6 +91,7 @@ export const useSession = create<SessionState>()((set, get_) => ({
   },
 
   logout: async () => {
+    setStepUpToken(null);
     useSecureVault.getState().lock();
     try {
       await post('/auth/logout');

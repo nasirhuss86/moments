@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { body, fail, membership, newId, now, requireAuth, sha256Hex, str, type App } from '../lib';
 import { dropAlbumCleanupStatements } from './drops';
 import { emitWebhook } from '../webhooks';
+import { checkStepUp } from '../stepup';
 
 export const albums = new Hono<App>();
 for (const p of ['/albums', '/albums/*', '/invites/*']) albums.use(p, requireAuth);
@@ -126,6 +127,7 @@ albums.delete('/albums/:id', async (c) => {
   const id = c.req.param('id');
   const m = await membership(c, id);
   if (!m || m.role !== 'owner') fail(403, 'Only the owner can delete this album');
+  await checkStepUp(c);
   const db = c.env.DB;
   await db.batch([
     // Guest uploads waiting on this album's upload links have no items row; purge their blobs first.

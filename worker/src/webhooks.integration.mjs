@@ -25,6 +25,7 @@ const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
 async function request(path, { method = 'GET', body, cookie, headers = {} } = {}) {
   const h = new Headers({ 'x-moments': '1', ...headers });
   if (cookie) h.set('cookie', cookie);
+  if (cookie && stepUps.has(cookie)) h.set('x-step-up', stepUps.get(cookie));
   if (body !== undefined) h.set('content-type', 'application/json');
   const response = await fetch(api + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await response.text();
@@ -32,6 +33,16 @@ async function request(path, { method = 'GET', body, cookie, headers = {} } = {}
   try { data = JSON.parse(text); } catch { data = text; }
   return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null };
 }
+
+// Phase 6.4: dangerous actions need a step-up token from /me/reauth, sent as x-step-up.
+const stepUps = new Map();
+async function stepUp(cookie, key, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+
 const expect = (result, status, message) => assert.equal(result.status, status, `${message}: ${result.status} ${JSON.stringify(result.data)}`);
 
 const sqlFile = join(mkdtempSync(join(tmpdir(), 'moments-webhook-sql-')), 'query.sql');
@@ -87,6 +98,7 @@ try {
       authKey: 'example-not-real-webhook-auth-key', wrappedVaultKey: 'example-not-real-vault-wrap', wrappedHashKey: 'example-not-real-hash-wrap',
     } });
     expect(r, 200, 'signup');
+    await stepUp(r.cookie, 'example-not-real-webhook-auth-key');
     return { cookie: r.cookie, id: (await request('/me', { cookie: r.cookie })).data.id };
   }
   const owner = await signup('own');

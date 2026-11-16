@@ -17,6 +17,7 @@ import { cloud } from './routes/cloud';
 import { drops, publicDrops, sweepDrops } from './routes/drops';
 import { pruneNotifications } from './notifications';
 import { sweepWebhooks, webhooks } from './webhooks';
+import { pruneStepUps, STEP_UP_CODE } from './stepup';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -41,7 +42,7 @@ const app = new Hono<App>();
 app.route('/api', api);
 app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'Not found' }, 404) : c.text('Not found', 404)));
 app.onError((err, c) => {
-  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  if (err instanceof HTTPException) return c.json({ error: err.message, ...(err.cause === STEP_UP_CODE ? { code: STEP_UP_CODE } : {}) }, err.status);
   console.error(err);
   return c.json({ error: 'Something went wrong' }, 500);
 });
@@ -114,6 +115,8 @@ export default {
     if (_event.cron === '17 3 * * *') {
       const hasNotifications = await env.DB.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'notifications'`).first();
       if (hasNotifications) await pruneNotifications(env).run();
+      const hasStepUps = await env.DB.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'step_up_tokens'`).first();
+      if (hasStepUps) await pruneStepUps(env).run();
     }
     ctx.waitUntil(maintenanceRound(env));
   },

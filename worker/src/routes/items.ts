@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '../lib';
 import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, openReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
 import { emitWebhook } from '../webhooks';
+import { checkStepUp } from '../stepup';
 
 export const VARIANTS = ['thumb', 'preview', 'orig'] as const;
 export type Variant = (typeof VARIANTS)[number];
@@ -373,6 +374,7 @@ items.post('/items/batch', async (c) => {
 
 /** Permanently deletes items (from Trash, or abandoned uploads). */
 items.post('/items/purge', async (c) => {
+  await checkStepUp(c);
   const { ids } = await body<{ ids: string[] }>(c);
   const list = (ids ?? []).slice(0, 500);
   if (!list.length) return c.json({ ok: true });

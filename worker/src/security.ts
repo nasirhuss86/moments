@@ -12,7 +12,10 @@ export type SecurityEventType =
   | 'secure_vault_export'
   | 'secure_share_created'
   | 'cloud_account_connected'
-  | 'cloud_account_disconnected';
+  | 'cloud_account_disconnected'
+  | 'step_up_granted'
+  | 'step_up_failed'
+  | 'step_up_used';
 
 export async function recordSecurityEvent(c: Ctx, userId: string, type: SecurityEventType) {
   const address = c.req.header('cf-connecting-ip') || '';

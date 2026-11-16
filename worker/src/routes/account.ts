@@ -5,6 +5,7 @@ import { randomId } from '../storage';
 import { openTotpSeed, recordSecurityEvent, sealTotpSeed, type SecurityEventType } from '../security';
 import { verifyTotpCode } from '../totp';
 import { listNotifications, parseHidden } from '../notifications';
+import { checkStepUp, issueStepUp } from '../stepup';
 
 const MIN_ITERATIONS = 310_000;
 const LOGIN_CHALLENGE_MS = 5 * 60_000;
@@ -237,6 +238,39 @@ account.post('/me/verify-password', async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * Step-up (Phase 6.4): re-enter the password, plus a 2FA code when enabled, to get a 5-minute
+ * token for dangerous actions. 10 failures in 15 minutes lock it for a while.
+ */
+account.post('/me/reauth', async (c) => {
+  const userId = c.get('userId');
+  const b = await body<{ authKey?: string; code?: string }>(c);
+  const recent = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE user_id = ? AND type = 'step_up_failed' AND created_at > ?`)
+    .bind(userId, now() - 15 * 60_000).first<{ n: number }>();
+  if ((recent?.n ?? 0) >= 10) fail(429, 'Too many attempts. Wait a few minutes and try again.');
+  if (!(await verifyPasswordKey(c, userId, b.authKey))) {
+    await recordSecurityEvent(c, userId, 'step_up_failed');
+    fail(401, 'That password is wrong');
+  }
+  const totp = await c.env.DB.prepare(`SELECT seed_enc FROM user_totp WHERE user_id = ?`).bind(userId).first<{ seed_enc: string }>();
+  if (totp) {
+    if (!b.code) return c.json({ error: 'Enter the code from your authenticator app', code: 'totp_required' }, 401);
+    let valid = false;
+    try {
+      valid = await verifyTotpCode(await openTotpSeed(c.env, userId, totp.seed_enc), str(b.code, 'code', 6));
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      await recordSecurityEvent(c, userId, 'step_up_failed');
+      return c.json({ error: 'That authenticator code is incorrect', code: 'totp_required' }, 401);
+    }
+  }
+  const issued = await issueStepUp(c, userId);
+  await recordSecurityEvent(c, userId, 'step_up_granted');
+  return c.json(issued);
+});
+
 account.get('/me/secure-key', async (c) => {
   const row = await c.env.DB.prepare(`SELECT wrapped_secure_key FROM user_secure_keys WHERE user_id = ?`)
     .bind(c.get('userId'))
@@ -282,6 +316,8 @@ account.post('/me/security/events', async (c) => {
   const b = await body<{ type: string }>(c);
   const type = str(b.type, 'event type', 40);
   if (!SECURITY_EVENT_TYPES.has(type as SecurityEventType)) fail(400, 'Unsupported security event');
+  // Vault exports are built in the browser; recording the export is the server-side gate the client waits on.
+  if (type === 'secure_vault_export') await checkStepUp(c);
   await recordSecurityEvent(c, c.get('userId'), type as SecurityEventType);
   return c.json({ ok: true });
 });
@@ -310,6 +346,7 @@ account.post('/me/totp/enable', async (c) => {
 
 account.post('/me/totp/disable', async (c) => {
   const userId = c.get('userId');
+  await checkStepUp(c);
   const b = await body<{ authKey: string; code: string }>(c);
   if (!(await verifyPasswordKey(c, userId, b.authKey))) fail(401, 'Current password is wrong');
   const totp = await c.env.DB.prepare(`SELECT seed_enc FROM user_totp WHERE user_id = ?`).bind(userId).first<{ seed_enc: string }>();

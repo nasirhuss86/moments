@@ -13,6 +13,7 @@ import { UploadPanel } from '../upload/UploadPanel';
 import { DropOverlay } from '../upload/DropOverlay';
 import { AlbumPicker } from '../albums/AlbumPicker';
 import { Toaster } from '../ui/Toaster';
+import { StepUpDialog } from '../StepUpDialog';
 import { ShareSheet } from '../sharing/ShareSheet';
 import { Slideshow } from '../photo-viewer/Slideshow';
 import { FilePreview } from '../files/FilePreview';
@@ -119,6 +120,7 @@ function Shell() {
       <Slideshow />
       <FilePreview />
       <Toaster />
+      <StepUpDialog />
     </div>
   );
 }

@@ -57,6 +57,7 @@ const username = () => ('cloudtest' + Date.now().toString(36) + Math.random().to
 async function request(path, { method = 'GET', body, cookie } = {}) {
   const requestHeaders = new Headers(headers);
   if (cookie) requestHeaders.set('cookie', cookie);
+  if (cookie && stepUps.has(cookie)) requestHeaders.set('x-step-up', stepUps.get(cookie));
   const response = await fetch(api + path, {
     method, headers: requestHeaders, redirect: 'manual',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -64,6 +65,16 @@ async function request(path, { method = 'GET', body, cookie } = {}) {
   const data = await response.json().catch(() => null);
   return { response, data, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null };
 }
+
+// Phase 6.4: dangerous actions need a step-up token from /me/reauth, sent as x-step-up.
+const stepUps = new Map();
+async function stepUp(cookie, key = authKey, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+
 
 async function signup() {
   const result = await request('/auth/signup', { method: 'POST', body: {
@@ -73,6 +84,7 @@ async function signup() {
   } });
   assert.equal(result.response.status, 200);
   assert.ok(result.cookie);
+  await stepUp(result.cookie);
   return result.cookie;
 }
 

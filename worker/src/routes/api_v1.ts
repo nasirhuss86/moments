@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, sha256Hex, str, type App, type Ctx } from '../lib';
 import { loadAccounts, providerFor, randomId, readReplica, replicate } from '../storage';
 import { emitWebhook } from '../webhooks';
+import { checkStepUp } from '../stepup';
 
 export const apiV1 = new Hono<App>();
 
@@ -158,6 +159,7 @@ apiV1.get('/developer/keys', requireAuth, async (c) => {
 });
 
 apiV1.post('/developer/keys', requireAuth, async (c) => {
+  await checkStepUp(c);
   const userId = c.get('userId');
   const b = await body<{ name: string; permissions?: 'full' | 'read' | 'write'; vaultKeyEnc: string; keyHash: string; keyPrefix: string }>(c);
   const name = str(b.name, 'name', 100).trim() || 'My API Key';

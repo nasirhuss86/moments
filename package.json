@@ -17,6 +17,7 @@
     "test:api:drops": "node worker/src/drops.integration.mjs",
     "test:api:notifications": "node worker/src/notifications.integration.mjs",
     "test:api:webhooks": "node worker/src/webhooks.integration.mjs",
+    "test:api:stepup": "node worker/src/stepup.integration.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
     "landing:gif": "node scripts/landing-gif.mjs",

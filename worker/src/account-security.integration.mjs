@@ -11,10 +11,12 @@ const authKey = 'example-not-real-auth-key-for-session-tests';
 const totpSeed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 const appHeaders = { 'content-type': 'application/json', 'x-moments': '1' };
 
+const stepUps = new Map(); // Phase 6.4 step-up tokens by session cookie
 async function request(path, { method = 'GET', body, cookie, authorization } = {}) {
   const headers = new Headers(appHeaders);
   if (cookie) headers.set('cookie', cookie);
   if (authorization) headers.set('authorization', authorization);
+  if (cookie && stepUps.has(cookie)) headers.set('x-step-up', stepUps.get(cookie));
   const response = await fetch(`${api}${path}`, {
     method,
     headers,
@@ -113,6 +115,18 @@ const secondFactor = await request('/auth/2fa/verify', {
 assertStatus(secondFactor, 200, 'authenticator code completes sign-in after a rejected recovery code');
 cookie = secondFactor.cookie;
 
+async function stepUp(cookie, key = authKey, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+const noStepUp = await request('/me/totp/disable', { method: 'POST', cookie, body: { authKey, code: await totpCode(totpSeed) } });
+assertStatus(noStepUp, 403, 'disabling two-factor needs a step-up');
+const noCode = await request('/me/reauth', { method: 'POST', cookie, body: { authKey } });
+assertStatus(noCode, 401, 'with two-factor on, step-up needs a code');
+assert.equal(noCode.data.code, 'totp_required');
+await stepUp(cookie, authKey, await totpCode(totpSeed));
 const disable = await request('/me/totp/disable', {
   method: 'POST', cookie,
   body: { authKey, code: await totpCode(totpSeed) },

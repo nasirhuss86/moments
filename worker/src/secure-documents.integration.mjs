@@ -15,6 +15,7 @@ async function request(path, { method = 'GET', body, cookie, authorization, bina
   if (cookie) headers.set('cookie', cookie);
   if (authorization) headers.set('authorization', authorization);
   for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  if (cookie && stepUps.has(cookie)) headers.set('x-step-up', stepUps.get(cookie));
   const response = await fetch(`${origin}/api${path}`, {
     method,
     headers,
@@ -23,6 +24,16 @@ async function request(path, { method = 'GET', body, cookie, authorization, bina
   const data = binary ? null : await response.json().catch(() => null);
   return { response, data, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null };
 }
+
+// Phase 6.4: dangerous actions need a step-up token from /me/reauth, sent as x-step-up.
+const stepUps = new Map();
+async function stepUp(cookie, key = authKey, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+
 
 function status(result, expected, message) {
   assert.equal(result.response.status, expected, `${message}: ${result.response.status} ${JSON.stringify(result.data)}`);
@@ -61,6 +72,7 @@ async function makeApiKey(cookie) {
   const vaultKeyEnc = b64u(Buffer.concat([Buffer.from(iv), Buffer.from(ciphertext)]));
   const keyHash = hex(await crypto.subtle.digest('SHA-256', enc.encode(rawKey)));
   const keyPrefix = rawKey.slice(0, 14);
+  await stepUp(cookie);
   const created = await request('/developer/keys', {
     method: 'POST',
     cookie,
@@ -130,6 +142,7 @@ status(await request('/shares', {
 }), 403, 'share creation rejects secure documents');
 
 const secureShareId = 's_' + b64u(crypto.getRandomValues(new Uint8Array(18)));
+await stepUp(owner.cookie);
 status(await request('/shares', {
   method: 'POST', cookie: owner.cookie,
   body: {

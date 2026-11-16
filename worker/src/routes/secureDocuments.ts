@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '../lib';
 import { purgeItems, streamBlob } from './items';
+import { checkStepUp } from '../stepup';
 
 const ID_RE = /^i_[a-z0-9]{20}$/;
 const VARIANTS = ['thumb', 'preview', 'orig'] as const;
@@ -93,6 +94,7 @@ secureDocuments.post('/secure-documents/:id/restore', async (c) => {
 secureDocuments.delete('/secure-documents/:id', async (c) => {
   const item = await ownSecureItem(c, c.req.param('id'));
   if (c.req.query('purge') === '1') {
+    await checkStepUp(c);
     await purgeItems(c, [item.id]);
   } else {
     await c.env.DB.prepare(`UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND key_scope = 'secure'`)

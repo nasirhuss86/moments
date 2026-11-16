@@ -3,6 +3,7 @@ import { CircleAlert, Clock3, Copy, KeyRound, Loader2, LogIn, RefreshCw, ShieldC
 import { Link } from 'react-router-dom';
 import type { SecureVaultAutoLock } from '../types';
 import { get, post } from '../services/api';
+import { stepUpWithAuthKey } from '../services/stepUp';
 import { copySecureValue } from '../services/secureVault';
 import { derivePasswordKeys } from '../services/vault';
 import { generateRecoveryCodes, generateTotpSeed, hashRecoveryCode } from '../services/totp';
@@ -30,6 +31,7 @@ const EVENT_LABELS: Record<string, string> = {
   sign_in: 'Signed in', sign_in_failed: 'Failed sign-in', two_factor_failed: 'Incorrect two-factor code',
   two_factor_enabled: 'Two-factor sign-in enabled', two_factor_disabled: 'Two-factor sign-in disabled',
   password_changed: 'Password changed', secure_key_created: 'Secure Vault created', secure_vault_export: 'Secure Vault export',
+  step_up_granted: 'Password confirmed for a sensitive action', step_up_failed: 'Wrong password when confirming an action', step_up_used: 'Sensitive action confirmed',
   secure_share_created: 'Secure share created', cloud_account_connected: 'Cloud account connected', cloud_account_disconnected: 'Cloud account disconnected',
 };
 
@@ -139,6 +141,8 @@ function TwoFactorDisableSheet({ open, onClose, onDisabled }: { open: boolean; o
     try {
       const params = await post<{ kdfSalt: string; kdfIterations: number }>('/auth/prelogin', { username: account.username });
       const { authKey } = await derivePasswordKeys(password, params.kdfSalt, params.kdfIterations);
+      // The same password and code also count as the step-up this action needs.
+      await stepUpWithAuthKey(authKey, code.trim());
       await post('/me/totp/disable', { authKey, code: code.trim() }); onDisabled(); close();
     } catch (cause) { setError((cause as Error).message || 'Two-factor sign-in could not be disabled.'); }
     finally { setBusy(false); }

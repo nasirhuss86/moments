@@ -22,6 +22,7 @@ const FILE_NAME = 'example-not-real-holiday-photo.jpg';
 async function request(path, { method = 'GET', body, cookie, headers = {}, raw } = {}) {
   const h = new Headers({ 'x-moments': '1', ...headers });
   if (cookie) h.set('cookie', cookie);
+  if (cookie && stepUps.has(cookie)) h.set('x-step-up', stepUps.get(cookie));
   if (body !== undefined) h.set('content-type', 'application/json');
   const response = await fetch(api + path, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
   const text = await response.text();
@@ -29,6 +30,16 @@ async function request(path, { method = 'GET', body, cookie, headers = {}, raw }
   try { data = JSON.parse(text); } catch { data = text; }
   return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null, bytes: Buffer.from(text, 'latin1') };
 }
+
+// Phase 6.4: dangerous actions need a step-up token from /me/reauth, sent as x-step-up.
+const stepUps = new Map();
+async function stepUp(cookie, key, code) {
+  const r = await request('/me/reauth', { method: 'POST', cookie, body: { authKey: key, code } });
+  const token = r.data?.token;
+  assert.ok(token, `step-up failed: ${JSON.stringify(r.data)}`);
+  stepUps.set(cookie, token);
+}
+
 const expect = (result, status, message) => assert.equal(result.status, status, `${message}: ${result.status} ${JSON.stringify(result.data)}`);
 
 // SQL goes through a file: on Windows the npx shim needs a shell, which would split --command text.
@@ -208,6 +219,8 @@ expect(await startUpload(expiring), 410, 'expired links refuse uploads');
 const doomedAlbum = await newAlbum(owner);
 const doomedDrop = await newDrop(owner, doomedAlbum);
 const doomed = await fullUpload(doomedDrop);
+expect(await request(`/albums/${doomedAlbum}`, { method: 'DELETE', cookie: owner }), 403, 'deleting an album needs a step-up');
+await stepUp(owner, 'example-not-real-drop-auth-key');
 expect(await request(`/albums/${doomedAlbum}`, { method: 'DELETE', cookie: owner }), 200, 'delete album');
 assert.equal(sql(`SELECT COUNT(*) AS n FROM blobs WHERE item_id = '${doomed.data.id}'`)[0].n, 0, 'album delete purges pending guest blobs');
 assert.equal(sql(`SELECT COUNT(*) AS n FROM drops WHERE id = '${doomedDrop.id}'`)[0].n, 0, 'and its links');
