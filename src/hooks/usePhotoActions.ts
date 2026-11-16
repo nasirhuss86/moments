@@ -5,6 +5,7 @@ import type { Photo } from '../types';
 import { loadVariant } from '../services/media';
 import { downloadZip } from '../services/zip';
 import { saveBlob } from '../utils/download';
+import { reportShareDownload } from '../services/notifications';
 import { pluralize } from '../utils/format';
 
 export function usePhotoActions() {
@@ -46,6 +47,7 @@ export function usePhotoActions() {
             await downloadZip(zipName, photos);
             ui().toast(`Downloaded ${pluralize(photos.length, 'item')}`);
           }
+          reportShareDownload(photos);
         } catch (e) {
           ui().toast((e as Error).message || 'Download failed');
         }

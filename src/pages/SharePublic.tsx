@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Clock, Download, FileText, KeyRound, Link2Off, Loader2, Lock, Play } from '../components/ui/icons';
 import { openShare, shareStatus, type OpenedShare, type ShareStatus } from '../services/share';
 import { downloadZip } from '../services/zip';
+import { reportShareDownload } from '../services/notifications';
 import { useUi } from '../stores/ui';
 import { formatDate, pluralize } from '../utils/format';
 import { Logo } from '../components/ui/Logo';
@@ -59,6 +60,7 @@ export default function SharePublic() {
     try {
       setZipProgress('Preparing…');
       await downloadZip(share.title, share.photos, (d, t) => setZipProgress(`Decrypting ${d}/${t}…`));
+      reportShareDownload(share.photos);
     } catch (e) {
       useUi.getState().toast((e as Error).message);
     } finally {

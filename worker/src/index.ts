@@ -15,6 +15,7 @@ import { secrets } from './routes/secrets';
 import { secureDocuments } from './routes/secureDocuments';
 import { cloud } from './routes/cloud';
 import { drops, publicDrops, sweepDrops } from './routes/drops';
+import { pruneNotifications } from './notifications';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -107,6 +108,10 @@ export default {
     await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(t).run();
     // Keeps every account in sync: confirm new copies, re-create missing or corrupt ones.
     await sweepDrops(env);
+    if (_event.cron === '17 3 * * *') {
+      const hasNotifications = await env.DB.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'notifications'`).first();
+      if (hasNotifications) await pruneNotifications(env).run();
+    }
     ctx.waitUntil(maintenanceRound(env));
   },
 } satisfies ExportedHandler<Env>;

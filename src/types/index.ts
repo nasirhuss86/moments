@@ -16,7 +16,23 @@ export interface Preferences {
   security: {
     secureVaultAutoLock: SecureVaultAutoLock;
   };
+  notifications: {
+    /** Notification types hidden from the bell (and not fetched). */
+    muted: NotificationKind[];
+  };
 }
+
+/** Kinds of notification a user can turn off in Settings. */
+export type NotificationKind =
+  | 'album_activity'
+  | 'share_viewed'
+  | 'share_downloaded'
+  | 'guest_upload'
+  | 'automation_done'
+  | 'automation_failed'
+  | 'cookies_reauth'
+  | 'security'
+  | 'vault_expiring';
 
 export interface Parts {
   thumb: number;

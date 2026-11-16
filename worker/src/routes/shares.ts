@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { body, fail, membership, now, requireAuth, safeEqual, sha256Hex, str, type App, type Ctx } from '../lib';
 import { streamBlob } from './items';
 import { recordSecurityEvent } from '../security';
+import { notifyOnce, SHARE_DOWNLOAD_THROTTLE_MS, SHARE_VIEW_THROTTLE_MS, viewerIsOwner } from '../notifications';
 
 interface ShareRow {
   id: string;
@@ -210,8 +211,12 @@ publicShares.post('/public/shares/:id/open', async (c) => {
     const claimed = await c.env.DB.prepare(`UPDATE shares SET consumed_at = ?, view_token_hash = ?, views = views + 1, failed_attempts = 0 WHERE id = ? AND consumed_at IS NULL AND revoked = 0`)
       .bind(now(), await sha256Hex(viewToken), s.id).run();
     if (claimed.meta.changes !== 1) fail(410, 'This one-time link has already been opened');
+    c.executionCtx.waitUntil(noteView(c, s));
   } else {
-    c.executionCtx.waitUntil(c.env.DB.prepare(`UPDATE shares SET views = views + 1, failed_attempts = 0 WHERE id = ?`).bind(s.id).run());
+    c.executionCtx.waitUntil(Promise.all([
+      c.env.DB.prepare(`UPDATE shares SET views = views + 1, failed_attempts = 0 WHERE id = ?`).bind(s.id).run(),
+      noteView(c, s),
+    ]));
   }
   return c.json({
     id: s.id,
@@ -229,6 +234,28 @@ publicShares.post('/public/shares/:id/open', async (c) => {
     viewToken,
     items: items.results.map((r) => ({ id: r.id, kind: r.kind, encMeta: r.enc_meta, size: r.size, parts: JSON.parse(r.parts as string), wrappedKey: r.wrapped })),
   });
+});
+
+/** "Someone opened your link", at most once per share per hour; the owner opening it doesn't count. */
+async function noteView(c: Ctx, s: ShareRow) {
+  if (await viewerIsOwner(c, s.owner_id)) return;
+  await notifyOnce(c.env, s.owner_id, 'share_viewed', s.id, { views: s.views + 1 }, SHARE_VIEW_THROTTLE_MS).run();
+}
+
+/**
+ * The share page calls this when a visitor saves originals (single file or "Download all").
+ * Fetching originals alone can't be counted, because videos stream from the original too.
+ */
+publicShares.post('/public/shares/:id/downloaded', async (c) => {
+  const s = await loadShare(c, c.req.param('id'));
+  await checkAccess(c, s, c.req.header('x-share-access'));
+  if (!s.allow_download) fail(403, 'Downloads are turned off for this link');
+  if (s.one_time) {
+    const token = c.req.header('x-share-view') ?? '';
+    if (!s.consumed_at || !s.view_token_hash || !safeEqual(await sha256Hex(token), s.view_token_hash)) fail(410, 'This one-time link has expired or was already used');
+  }
+  if (!(await viewerIsOwner(c, s.owner_id))) await notifyOnce(c.env, s.owner_id, 'share_downloaded', s.id, {}, SHARE_DOWNLOAD_THROTTLE_MS).run();
+  return c.json({ ok: true });
 });
 
 publicShares.get('/public/shares/:id/blob/:item/:variant/:part', async (c) => {

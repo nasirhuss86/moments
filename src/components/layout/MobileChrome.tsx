@@ -6,6 +6,7 @@ import { useUi } from '../../stores/ui';
 import { cn } from '../../utils/format';
 import { TAB_NAV, type NavEntry } from '../navigation/nav';
 import { AccountMenu } from '../navigation/AccountMenu';
+import { NotificationBell } from './Notifications';
 import { Logo } from '../ui/Logo';
 import { Avatar } from '../ui/Primitives';
 
@@ -37,6 +38,7 @@ export function MobileHeader({ transparent }: { transparent?: boolean }) {
           <Link to="/search" aria-label="Search" className="ghost size-10 text-fg">
             <Search size={21} strokeWidth={2.1} />
           </Link>
+          <NotificationBell size="md" />
           <AccountMenu
             trigger={(p) => (
               <button type="button" {...p} aria-label="Account" className="rounded-full p-1 active:scale-95">

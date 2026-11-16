@@ -5,6 +5,7 @@ import { useUi } from '../../stores/ui';
 import { loadVariant } from '../../services/media';
 import { useScrollLock } from '../../hooks/usePresence';
 import { saveBlob } from '../../utils/download';
+import { reportShareDownload } from '../../services/notifications';
 import { formatBytes, formatDate } from '../../utils/format';
 import type { LibraryFile } from '../../types';
 import { IconButton, Button } from '../ui/Button';
@@ -164,7 +165,7 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
         {canDownload && <IconButton icon={Download} label="Download" size="md" disabled={!shown} onClick={() => {
           if (!shown) return;
           if (requiresDownloadConfirm) setDownloadConfirm(true);
-          else saveBlob(shown, name);
+          else { saveBlob(shown, name); reportShareDownload([file]); }
         }} />}
         <IconButton icon={X} label="Close preview" size="md" onClick={close} />
       </header>
@@ -199,7 +200,7 @@ function Preview({ files, start }: { files: LibraryFile[]; start: number }) {
       <ConfirmDialog
         open={downloadConfirm}
         onClose={() => setDownloadConfirm(false)}
-        onConfirm={() => shown && saveBlob(shown, name)}
+        onConfirm={() => { if (shown) { saveBlob(shown, name); reportShareDownload([file]); } }}
         title="Download decrypted document?"
         description="This saves a readable copy to this device. Make sure it is stored somewhere private."
         confirmLabel="Download"

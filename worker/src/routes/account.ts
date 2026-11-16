@@ -4,6 +4,7 @@ import { b64url, body, createSession, destroySession, fail, hexToBytes, hmacHex,
 import { randomId } from '../storage';
 import { openTotpSeed, recordSecurityEvent, sealTotpSeed, type SecurityEventType } from '../security';
 import { verifyTotpCode } from '../totp';
+import { listNotifications, parseHidden } from '../notifications';
 
 const MIN_ITERATIONS = 310_000;
 const LOGIN_CHALLENGE_MS = 5 * 60_000;
@@ -386,46 +387,14 @@ account.put('/me/preferences', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Activity in shared albums: new members, photos and comments from other people. */
+/** Notification centre: album activity plus stored and derived events (see ../notifications). */
 account.get('/notifications', async (c) => {
   const userId = c.get('userId');
-  const since = now() - 30 * 86_400_000;
-  const seen = await c.env.DB.prepare(`SELECT notifications_seen_at AS t FROM users WHERE id = ?`).bind(userId).first<{ t: number }>();
-  const [joins, adds, comments] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT m.album_id, m.joined_at AS at, u.username AS name FROM album_members m
-       JOIN album_members me ON me.album_id = m.album_id AND me.user_id = ?
-       JOIN users u ON u.id = m.user_id
-       WHERE m.user_id != ? AND m.role != 'owner' AND m.joined_at > ? ORDER BY m.joined_at DESC LIMIT 20`,
-    )
-      .bind(userId, userId, since)
-      .all<{ album_id: string; at: number; name: string }>(),
-    c.env.DB.prepare(
-      `SELECT ai.album_id, MAX(ai.added_at) AS at, COUNT(*) AS n, u.username AS name FROM album_items ai
-       JOIN items i ON i.id = ai.item_id AND i.key_scope = 'vault'
-       JOIN album_members me ON me.album_id = ai.album_id AND me.user_id = ?
-       JOIN users u ON u.id = ai.added_by
-       WHERE ai.added_by != ? AND ai.added_at > ? GROUP BY ai.album_id, ai.added_by ORDER BY at DESC LIMIT 20`,
-    )
-      .bind(userId, userId, since)
-      .all<{ album_id: string; at: number; n: number; name: string }>(),
-    c.env.DB.prepare(
-      `SELECT cm.album_id, cm.item_id, cm.created_at AS at, u.username AS name FROM comments cm
-       JOIN album_members me ON me.album_id = cm.album_id AND me.user_id = ?
-       JOIN users u ON u.id = cm.user_id
-       WHERE cm.user_id != ? AND cm.created_at > ? ORDER BY cm.created_at DESC LIMIT 20`,
-    )
-      .bind(userId, userId, since)
-      .all<{ album_id: string; item_id: string | null; at: number; name: string }>(),
+  const [seen, items] = await Promise.all([
+    c.env.DB.prepare(`SELECT notifications_seen_at AS t FROM users WHERE id = ?`).bind(userId).first<{ t: number }>(),
+    listNotifications(c.env, userId, parseHidden(c.req.query('hide'))),
   ]);
-  const list = [
-    ...joins.results.map((r) => ({ type: 'joined', albumId: r.album_id, name: r.name, at: r.at })),
-    ...adds.results.map((r) => ({ type: 'added', albumId: r.album_id, name: r.name, count: r.n, at: r.at })),
-    ...comments.results.map((r) => ({ type: 'comment', albumId: r.album_id, itemId: r.item_id, name: r.name, at: r.at })),
-  ]
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 30);
-  return c.json({ items: list, seenAt: seen?.t ?? 0 });
+  return c.json({ items, seenAt: seen?.t ?? 0 });
 });
 
 account.post('/notifications/seen', async (c) => {

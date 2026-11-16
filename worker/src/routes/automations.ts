@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAdmin, requireAuth, safeEqual, sha256Hex, str, type App, type Ctx } from '../lib';
+import { notifyAdmins } from '../notifications';
 
 export const automations = new Hono<App>();
 
@@ -548,6 +549,7 @@ automations.post('/automations/runner/cookie-status', async (c) => {
     if (!current.reauth && !reauth) return c.json({ ok: true });
     await c.env.DB.prepare('UPDATE automation_youtube_cookies SET cookies_enc = ? WHERE id = ? AND updated_at = ?')
       .bind(await sealYoutubeCookies(c.env, current.cookiesText, reauth), 'default', row.updated_at).run();
+    if (reauth && !current.reauth) await notifyAdmins(c.env, 'cookies_reauth', 'youtube').run();
   } else {
     const row = await c.env.DB.prepare(`SELECT config_enc, updated_at FROM automation_colab_settings WHERE id = 'default'`).first<{ config_enc: string; updated_at: number }>();
     if (!row || row.updated_at !== b.version) return c.json({ ok: true, ignored: true });
@@ -555,6 +557,7 @@ automations.post('/automations/runner/cookie-status', async (c) => {
     if (!config.reauth && !reauth) return c.json({ ok: true });
     await c.env.DB.prepare(`UPDATE automation_colab_settings SET config_enc = ? WHERE id = 'default' AND updated_at = ?`)
       .bind(await seal(c.env, JSON.stringify({ ...config, reauth })), row.updated_at).run();
+    if (reauth && !config.reauth) await notifyAdmins(c.env, 'cookies_reauth', 'google').run();
   }
   return c.json({ ok: true });
 });

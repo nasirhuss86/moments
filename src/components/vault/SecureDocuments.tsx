@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Dialogs';
 import { useUi } from '../../stores/ui';
 import { registerSecureVaultClearer, useSecureVault } from '../../services/secureVault';
-import { createSecureDocumentShare, loadSecureDocuments, listSecureDocumentShares, purgeSecureDocument, restoreSecureDocument, revokeSecureDocumentShare, secureDocumentFile, trashSecureDocument, updateSecureDocument, uploadSecureDocument, type SecureDocument, type SecureDocumentInput, type SecureDocumentMeta, type SecureDocumentType, type SecureShareRecord } from '../../services/secureDocuments';
+import { countExpiring, createSecureDocumentShare, expiryDays, loadSecureDocuments, listSecureDocumentShares, purgeSecureDocument, restoreSecureDocument, revokeSecureDocumentShare, secureDocumentFile, trashSecureDocument, updateSecureDocument, uploadSecureDocument, type SecureDocument, type SecureDocumentInput, type SecureDocumentMeta, type SecureDocumentType, type SecureShareRecord } from '../../services/secureDocuments';
 import { randomToken } from '../../services/vault';
 import { formatBytes } from '../../utils/format';
 import { openSecretEnvelope } from '../../services/secrets';
@@ -30,13 +30,6 @@ const asInput = (draft: Draft, groupId: string, version: number, current: boolea
   tags: draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 30), notes: draft.notes.slice(0, 10_000), linkedSecretIds: draft.linkedSecretIds, ocrText: draft.ocrText,
   groupId, version, current,
 });
-
-function expiryDays(date: string) {
-  if (!date) return null;
-  const due = Date.parse(`${date}T00:00:00`);
-  if (!Number.isFinite(due)) return null;
-  return Math.ceil((due - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
-}
 
 export function SecureDocuments() {
   const key = useSecureVault((state) => state.key);
@@ -96,8 +89,7 @@ export function SecureDocuments() {
       .then(([loaded, linkRows]) => {
         if (!active) return;
         setDocuments(loaded); setShares(linkRows.shares);
-        const nowRows = loaded.filter((doc) => doc.meta.current && !trashView);
-        setExpiringCount(nowRows.filter((doc) => { const days = expiryDays(doc.meta.expiryDate ?? ''); return days !== null && days <= 30; }).length);
+        if (!trashView) setExpiringCount(countExpiring(loaded));
       })
       .catch(() => active && setError('Secure documents could not be loaded. Check your connection and try again.'))
       .finally(() => active && setLoading(false));

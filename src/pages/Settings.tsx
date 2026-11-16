@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
 import { SecurityControls } from '../components/SecurityControls';
@@ -20,10 +20,11 @@ import { Sheet } from '../components/ui/Sheet';
 import { Button } from '../components/ui/Button';
 import { HeaderSkeleton, ListSkeleton } from '../components/ui/Skeletons';
 import { useSecureVault } from '../services/secureVault';
+import type { NotificationKind } from '../types';
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section>
+    <section id={id} className="scroll-mt-24">
       <h2 className="mb-2 px-1 text-[13px] font-semibold text-muted">{title}</h2>
       <div className="overflow-hidden rounded-[20px] bg-surface shadow-[0_0_0_1px_var(--border)] [&>*+*]:border-t [&>*+*]:border-line">{children}</div>
     </section>
@@ -155,8 +156,39 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
+const NOTIFICATION_OPTIONS: { kind: NotificationKind; label: string; detail: string }[] = [
+  { kind: 'album_activity', label: 'Shared album activity', detail: 'People joining, adding photos and commenting' },
+  { kind: 'share_viewed', label: 'Link opened', detail: 'At most once an hour per link' },
+  { kind: 'share_downloaded', label: 'Link downloads', detail: 'When a visitor saves originals' },
+  { kind: 'guest_upload', label: 'Guest uploads waiting', detail: 'Photos added through Collect photos links' },
+  { kind: 'automation_done', label: 'Automation finished', detail: 'A download pipeline completed' },
+  { kind: 'automation_failed', label: 'Automation failed', detail: 'A download pipeline stopped with an error' },
+  { kind: 'cookies_reauth', label: 'Reconnect needed', detail: 'Cloud accounts or saved cookies stopped working' },
+  { kind: 'security', label: 'Security alerts', detail: 'New sign-ins, password and two-factor changes' },
+  { kind: 'vault_expiring', label: 'Expiring documents', detail: 'Checked on this device while the Secure Vault is unlocked' },
+];
+
+function NotificationSettings() {
+  const muted = usePreferences((s) => s.preferences.notifications.muted);
+  const setMuted = usePreferences((s) => s.setNotificationMuted);
+  return (
+    <Group title="Notifications" id="notifications">
+      {NOTIFICATION_OPTIONS.map((o) => (
+        <div key={o.kind} className="flex items-center justify-between gap-3 px-4 py-3.5">
+          <span className="min-w-0">
+            <span className="block text-[14.5px] font-semibold text-fg">{o.label}</span>
+            <span className="block text-[13px] text-muted">{o.detail}</span>
+          </span>
+          <Toggle checked={!muted.includes(o.kind)} onChange={(on) => setMuted(o.kind, !on)} label={`${o.label} notifications`} />
+        </div>
+      ))}
+    </Group>
+  );
+}
+
 export default function Settings() {
   const account = useSession((s) => s.account);
+  const location = useLocation();
   const logout = useSession((s) => s.logout);
   const photos = useLibrary((s) => s.photos);
   const files = useLibrary((s) => s.files);
@@ -171,6 +203,10 @@ export default function Settings() {
   const devOptions = usePreferences((s) => s.preferences.appearance.developerOptions ?? false);
   const setDevOptions = usePreferences((s) => s.setDeveloperOptions);
   const [devPortalOpen, setDevPortalOpen] = useState(false);
+
+  useEffect(() => {
+    if (account && location.hash === '#notifications') document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+  }, [account, location.hash]);
 
   const usage = useMemo(() => {
     const media = photos.reduce((n, p) => n + p.bytes, 0);
@@ -269,6 +305,8 @@ export default function Settings() {
             />
           )}
         </Group>
+
+        <NotificationSettings />
 
         <Group title="Security">
           <Row icon={ShieldCheck} label="End-to-end encryption" detail="How your photos stay private" onClick={() => setPrivacy(true)} />

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GalleryLayout, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
+import type { GalleryLayout, NotificationKind, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 import {
   accountPreferencesApi,
   DEFAULT_PREFERENCES,
@@ -18,6 +18,7 @@ interface PreferencesState {
   setGalleryLayout: (layout: GalleryLayout) => void;
   setDeveloperOptions: (developerOptions: boolean) => void;
   setSecureVaultAutoLock: (secureVaultAutoLock: SecureVaultAutoLock) => void;
+  setNotificationMuted: (kind: NotificationKind, muted: boolean) => void;
   /** Loads the account's preferences and keeps them in sync. Call on sign-in. */
   connect: (accountId: string) => () => void;
 }
@@ -33,26 +34,15 @@ export const usePreferences = create<PreferencesState>()((set, get) => {
     set({ preferences: v.preferences, updatedAt: v.updatedAt });
   };
 
-  const update = (patch: Partial<Preferences['appearance']>) => {
-    const value: StoredPreferences = {
-      preferences: { ...get().preferences, appearance: { ...get().preferences.appearance, ...patch } },
-      updatedAt: Date.now(),
-    };
+  const save = (preferences: Preferences) => {
+    const value: StoredPreferences = { preferences, updatedAt: Date.now() };
     apply(value);
     window.clearTimeout(saveTimer);
     const id = accountId;
     if (id) saveTimer = window.setTimeout(() => void api.save(id, value), 250);
   };
-  const updateSecurity = (patch: Partial<Preferences['security']>) => {
-    const value: StoredPreferences = {
-      preferences: { ...get().preferences, security: { ...get().preferences.security, ...patch } },
-      updatedAt: Date.now(),
-    };
-    apply(value);
-    window.clearTimeout(saveTimer);
-    const id = accountId;
-    if (id) saveTimer = window.setTimeout(() => void api.save(id, value), 250);
-  };
+  const update = (patch: Partial<Preferences['appearance']>) => save({ ...get().preferences, appearance: { ...get().preferences.appearance, ...patch } });
+  const updateSecurity = (patch: Partial<Preferences['security']>) => save({ ...get().preferences, security: { ...get().preferences.security, ...patch } });
 
   return {
     preferences: cached?.preferences ?? DEFAULT_PREFERENCES,
@@ -63,6 +53,10 @@ export const usePreferences = create<PreferencesState>()((set, get) => {
     setGalleryLayout: (galleryLayout) => update({ galleryLayout }),
     setDeveloperOptions: (developerOptions) => update({ developerOptions }),
     setSecureVaultAutoLock: (secureVaultAutoLock) => updateSecurity({ secureVaultAutoLock }),
+    setNotificationMuted: (kind, muted) => {
+      const current = get().preferences.notifications.muted.filter((k) => k !== kind);
+      save({ ...get().preferences, notifications: { muted: muted ? [...current, kind] : current } });
+    },
 
     connect: (id) => {
       accountId = id;

@@ -1,4 +1,4 @@
-import type { GalleryLayout, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
+import type { GalleryLayout, NotificationKind, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 
 export interface StoredPreferences {
   preferences: Preferences;
@@ -21,7 +21,10 @@ export interface PreferencesApi {
 export const DEFAULT_PREFERENCES: Preferences = {
   appearance: { theme: 'system', galleryLayout: 'studio', developerOptions: false },
   security: { secureVaultAutoLock: '5' },
+  notifications: { muted: [] },
 };
+
+export const NOTIFICATION_KINDS: NotificationKind[] = ['album_activity', 'share_viewed', 'share_downloaded', 'guest_upload', 'automation_done', 'automation_failed', 'cookies_reauth', 'security', 'vault_expiring'];
 
 const THEMES: ThemePref[] = ['light', 'dark', 'system'];
 const LAYOUTS: GalleryLayout[] = ['mosaic', 'timeline', 'studio'];
@@ -33,6 +36,7 @@ const LEGACY_LAYOUTS: Record<string, GalleryLayout> = { pinterest: 'mosaic', cla
 export function normalizePreferences(raw: unknown): Preferences {
   const a = (raw as Partial<Preferences> | null)?.appearance;
   const security = (raw as Partial<Preferences> | null)?.security;
+  const muted = (raw as Partial<Preferences> | null)?.notifications?.muted;
   const layout = (a?.galleryLayout as string | undefined) ?? '';
   const mapped = (LEGACY_LAYOUTS[layout] ?? layout) as GalleryLayout;
   return {
@@ -45,6 +49,9 @@ export function normalizePreferences(raw: unknown): Preferences {
       secureVaultAutoLock: AUTO_LOCKS.includes(security?.secureVaultAutoLock as SecureVaultAutoLock)
         ? (security!.secureVaultAutoLock as SecureVaultAutoLock)
         : DEFAULT_PREFERENCES.security.secureVaultAutoLock,
+    },
+    notifications: {
+      muted: Array.isArray(muted) ? NOTIFICATION_KINDS.filter((kind) => muted.includes(kind)) : [],
     },
   };
 }

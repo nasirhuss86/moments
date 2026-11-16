@@ -80,6 +80,18 @@ export function secureDocumentFile(doc: SecureDocument): LibraryFile {
   };
 }
 
+/** Days until an ISO date (YYYY-MM-DD) in local time; negative once past, null when unset or invalid. */
+export function expiryDays(date: string) {
+  if (!date) return null;
+  const due = Date.parse(`${date}T00:00:00`);
+  if (!Number.isFinite(due)) return null;
+  return Math.ceil((due - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+}
+
+/** Current (not older-version) documents that expire within 30 days or already expired. */
+export const countExpiring = (docs: SecureDocument[]) =>
+  docs.filter((doc) => { const days = doc.meta.current ? expiryDays(doc.meta.expiryDate ?? '') : null; return days !== null && days <= 30; }).length;
+
 export async function loadSecureDocuments(trash = false): Promise<SecureDocument[]> {
   const { items } = await get<{ items: SecureDocumentRow[] }>(`/secure-documents${trash ? '?trash=1' : ''}`);
   const wrappingKey = secureVaultKey();
