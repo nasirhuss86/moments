@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { b64url, body, createSession, destroySession, fail, hexToBytes, hmacHex, now, newId, requireAuth, safeEqual, sha256Hex, str, SESSION_COOKIE, type App, type Ctx } from '../lib';
+import { b64url, body, createSession, destroySession, DEVICE_SESSION_DAYS, fail, hexToBytes, hmacHex, now, newId, rejectDevice, requireAuth, safeEqual, sha256Hex, str, SESSION_COOKIE, type App, type Ctx } from '../lib';
 import { randomId } from '../storage';
 import { openTotpSeed, recordSecurityEvent, sealTotpSeed, type SecurityEventType } from '../security';
 import { verifyTotpCode } from '../totp';
@@ -121,8 +121,8 @@ account.post('/auth/signup', async (c) => {
   return c.json(await userPayload(c, u!));
 });
 
-account.post('/auth/login', async (c) => {
-  const b = await body<{ username: string; authKey: string }>(c);
+/** Password check shared by web and device sign-in. Returns the user, or a 2FA challenge token when 2FA is on. */
+async function passwordSignIn(c: Ctx, b: { username: string; authKey: string }): Promise<{ user: UserRow; challengeToken: string | null }> {
   const u = await c.env.DB.prepare(`SELECT * FROM users WHERE username = ?`).bind(normUsername(b.username)).first<UserRow>();
   const hash = await sha256Hex(str(b.authKey, 'authKey', 128), u?.auth_salt ?? 'x');
   if (!u || !safeEqual(hash, u.auth_hash)) {
@@ -130,15 +130,20 @@ account.post('/auth/login', async (c) => {
     fail(401, 'Wrong username or password');
   }
   const twoFactor = await c.env.DB.prepare(`SELECT 1 FROM user_totp WHERE user_id = ?`).bind(u.id).first();
-  if (twoFactor) {
-    await c.env.DB.prepare(`DELETE FROM login_challenges WHERE expires_at < ?`).bind(now() - LOGIN_CHALLENGE_MS).run();
-    const challengeToken = randomId(40);
-    const createdAt = now();
-    await c.env.DB.prepare(`INSERT INTO login_challenges (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`)
-      .bind(await sha256Hex(challengeToken), u.id, createdAt, createdAt + LOGIN_CHALLENGE_MS)
-      .run();
-    return c.json({ requiresTwoFactor: true, challengeToken });
-  }
+  if (!twoFactor) return { user: u, challengeToken: null };
+  await c.env.DB.prepare(`DELETE FROM login_challenges WHERE expires_at < ?`).bind(now() - LOGIN_CHALLENGE_MS).run();
+  const challengeToken = randomId(40);
+  const createdAt = now();
+  await c.env.DB.prepare(`INSERT INTO login_challenges (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`)
+    .bind(await sha256Hex(challengeToken), u.id, createdAt, createdAt + LOGIN_CHALLENGE_MS)
+    .run();
+  return { user: u, challengeToken };
+}
+
+account.post('/auth/login', async (c) => {
+  const b = await body<{ username: string; authKey: string }>(c);
+  const { user: u, challengeToken } = await passwordSignIn(c, b);
+  if (challengeToken) return c.json({ requiresTwoFactor: true, challengeToken });
   await createSession(c, u.id);
   await recordSecurityEvent(c, u.id, 'sign_in');
   return c.json(await userPayload(c, u));
@@ -147,6 +152,44 @@ account.post('/auth/login', async (c) => {
 /** Completes password sign-in with a TOTP or one-time recovery code. */
 account.post('/auth/2fa/verify', async (c) => {
   const b = await body<{ challengeToken: string; code: string }>(c);
+  const userId = await completeTwoFactor(c, b);
+  await createSession(c, userId);
+  await recordSecurityEvent(c, userId, 'sign_in');
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(userId).first<UserRow>();
+  if (!u) fail(401, 'Account not found');
+  return c.json(await userPayload(c, u));
+});
+
+// --- Device sessions (browser extension) ---------------------------------------------------
+
+async function createDeviceSession(c: Ctx, userId: string, rawName: unknown) {
+  const token = 'mdt_' + randomId(40);
+  const t = now();
+  const name = (typeof rawName === 'string' ? rawName : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60) || 'Browser extension';
+  const id = newId('dev');
+  await c.env.DB.prepare(`INSERT INTO device_sessions (id, user_id, token_hash, name, kind, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, 'extension', ?, ?, ?)`)
+    .bind(id, userId, await sha256Hex(token), name, t, t, t + DEVICE_SESSION_DAYS * 86_400_000).run();
+  await recordSecurityEvent(c, userId, 'device_signed_in');
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(userId).first<UserRow>();
+  return { token, deviceId: id, expiresAt: t + DEVICE_SESSION_DAYS * 86_400_000, account: await userPayload(c, u!) };
+}
+
+/** Extension sign-in: same password and 2FA checks as the website, but returns a revocable Bearer token. */
+account.post('/auth/device', async (c) => {
+  const b = await body<{ username: string; authKey: string; deviceName?: string }>(c);
+  const { user, challengeToken } = await passwordSignIn(c, b);
+  if (challengeToken) return c.json({ requiresTwoFactor: true, challengeToken });
+  return c.json(await createDeviceSession(c, user.id, b.deviceName));
+});
+
+account.post('/auth/device/2fa', async (c) => {
+  const b = await body<{ challengeToken: string; code: string; deviceName?: string }>(c);
+  const userId = await completeTwoFactor(c, b);
+  return c.json(await createDeviceSession(c, userId, b.deviceName));
+});
+
+/** TOTP or recovery code for a pending challenge; returns the user id and consumes the challenge. */
+async function completeTwoFactor(c: Ctx, b: { challengeToken: string; code: string }) {
   const challengeToken = str(b.challengeToken, 'challengeToken', 128);
   const submitted = str(b.code, 'code', 32).trim();
   const challengeHash = await sha256Hex(challengeToken);
@@ -198,13 +241,8 @@ account.post('/auth/2fa/verify', async (c) => {
     .bind(now(), challengeHash, now())
     .run();
   if (!consumedChallenge.meta.changes) fail(401, 'This sign-in challenge expired. Sign in again.');
-
-  await createSession(c, challenge.user_id);
-  await recordSecurityEvent(c, challenge.user_id, 'sign_in');
-  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(challenge.user_id).first<UserRow>();
-  if (!u) fail(401, 'Account not found');
-  return c.json(await userPayload(c, u));
-});
+  return challenge.user_id;
+}
 
 /** Current session, or null. Never 401s, so signed-out visitors don't see console errors. */
 account.get('/auth/session', async (c) => {
@@ -243,6 +281,7 @@ account.post('/me/verify-password', async (c) => {
  * token for dangerous actions. 10 failures in 15 minutes lock it for a while.
  */
 account.post('/me/reauth', async (c) => {
+  rejectDevice(c);
   const userId = c.get('userId');
   const b = await body<{ authKey?: string; code?: string }>(c);
   const recent = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE user_id = ? AND type = 'step_up_failed' AND created_at > ?`)
@@ -322,6 +361,7 @@ account.post('/me/security/events', async (c) => {
   return c.json({ ok: true });
 });
 account.post('/me/totp/enable', async (c) => {
+  rejectDevice(c);
   const userId = c.get('userId');
   const b = await body<{ authKey: string; seed: string; code: string; recoveryCodeHashes: string[] }>(c);
   if (!(await verifyPasswordKey(c, userId, b.authKey))) fail(401, 'Current password is wrong');
@@ -345,6 +385,7 @@ account.post('/me/totp/enable', async (c) => {
 });
 
 account.post('/me/totp/disable', async (c) => {
+  rejectDevice(c);
   const userId = c.get('userId');
   await checkStepUp(c);
   const b = await body<{ authKey: string; code: string }>(c);
@@ -369,6 +410,7 @@ account.post('/me/totp/disable', async (c) => {
 
 /** Re-wraps the vault key under a new password. Files never need re-encrypting. */
 account.post('/me/password', async (c) => {
+  rejectDevice(c);
   const b = await body<{ authKey: string; newAuthKey: string; newKdfSalt: string; newKdfIterations: number; newWrappedVaultKey: string; newWrappedSecureKey?: string }>(c);
   const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(c.get('userId')).first<UserRow>();
   if (!u || !safeEqual(await sha256Hex(str(b.authKey, 'authKey', 128), u.auth_salt), u.auth_hash)) fail(401, 'Current password is wrong');
@@ -388,6 +430,7 @@ account.post('/me/password', async (c) => {
     ),
     // Other devices must sign in again with the new password.
     c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(u!.id),
+    c.env.DB.prepare(`UPDATE device_sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`).bind(u!.id),
   ];
   if (secureKey && b.newWrappedSecureKey) {
     statements.push(c.env.DB.prepare(`UPDATE user_secure_keys SET wrapped_secure_key = ?, updated_at = ? WHERE user_id = ?`)
@@ -400,9 +443,37 @@ account.post('/me/password', async (c) => {
 });
 
 account.post('/me/sessions/revoke-others', async (c) => {
+  rejectDevice(c);
   const userId = c.get('userId');
-  await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId),
+    c.env.DB.prepare(`UPDATE device_sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`).bind(userId),
+  ]);
   await createSession(c, userId);
+  return c.json({ ok: true });
+});
+
+account.get('/me/devices', async (c) => {
+  rejectDevice(c);
+  const rows = await c.env.DB.prepare(`SELECT id, name, kind, created_at, last_used_at, expires_at FROM device_sessions WHERE user_id = ? AND revoked = 0 AND expires_at > ? ORDER BY last_used_at DESC`)
+    .bind(c.get('userId'), now()).all<{ id: string; name: string; kind: string; created_at: number; last_used_at: number; expires_at: number }>();
+  return c.json({ devices: rows.results.map((d) => ({ id: d.id, name: d.name, kind: d.kind, createdAt: d.created_at, lastUsedAt: d.last_used_at, expiresAt: d.expires_at })) });
+});
+
+account.delete('/me/devices/:id', async (c) => {
+  rejectDevice(c);
+  const r = await c.env.DB.prepare(`UPDATE device_sessions SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0`).bind(c.req.param('id'), c.get('userId')).run();
+  if (!r.meta.changes) fail(404, 'Device not found');
+  await recordSecurityEvent(c, c.get('userId'), 'device_revoked');
+  return c.json({ ok: true });
+});
+
+/** The extension signing itself out. */
+account.post('/me/device/logout', async (c) => {
+  const deviceId = c.get('deviceId');
+  if (!deviceId) fail(400, 'Only a device session can sign itself out here');
+  await c.env.DB.prepare(`UPDATE device_sessions SET revoked = 1 WHERE id = ?`).bind(deviceId).run();
+  await recordSecurityEvent(c, c.get('userId'), 'device_revoked');
   return c.json({ ok: true });
 });
 

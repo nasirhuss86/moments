@@ -1,0 +1,172 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, KeyRound, Loader2, Lock, LogOut, Search, ShieldCheck } from '../../../src/components/ui/icons';
+import { Logo } from '../../../src/components/ui/Logo';
+import type { EntrySummary, ExtensionState, PopupRequest, PopupResponse } from '../shared/protocol';
+
+const API_BASE: string = import.meta.env.VITE_EXT_API_BASE;
+
+type Body<T> = T extends unknown ? Omit<T, 'v'> : never;
+async function send(msg: Body<PopupRequest>): Promise<PopupResponse> {
+  try {
+    const r = (await chrome.runtime.sendMessage({ v: 1, ...msg })) as PopupResponse | undefined;
+    return r ?? { ok: false, error: 'The extension isn’t responding. Close and reopen it.' };
+  } catch {
+    return { ok: false, error: 'The extension isn’t responding. Close and reopen it.' };
+  }
+}
+
+function defaultDeviceName() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : 'Chrome';
+  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'this computer';
+  return `${browser} on ${os}`;
+}
+
+export function App() {
+  const [state, setState] = useState<ExtensionState | null>(null);
+  const [entries, setEntries] = useState<EntrySummary[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const run = async (msg: Body<PopupRequest>) => {
+    setBusy(true); setError('');
+    try {
+      const r = await send(msg);
+      if (r.state) setState(r.state);
+      if (!r.ok) setError(r.error);
+      return r.ok;
+    } finally { setBusy(false); }
+  };
+
+  useEffect(() => { void run({ type: 'state.get' }); }, []);
+  useEffect(() => {
+    if (state?.status !== 'unlocked') { setEntries([]); return; }
+    void send({ type: 'entries.list' }).then((r) => { if (r.ok && r.entries) setEntries(r.entries); else if (!r.ok) setError(r.error); });
+  }, [state?.status]);
+
+  return (
+    <div className="flex min-h-[480px] flex-col">
+      <header className="flex h-14 items-center gap-2 border-b border-line px-4">
+        <Logo />
+        {state?.status === 'unlocked' && (
+          <div className="ml-auto flex items-center gap-1">
+            <IconBtn label="Lock" onClick={() => void run({ type: 'vault.lock' })}><Lock size={17} /></IconBtn>
+            <IconBtn label="Sign out of this browser" onClick={() => void run({ type: 'auth.signOut' })}><LogOut size={17} /></IconBtn>
+          </div>
+        )}
+      </header>
+      <main className="flex flex-1 flex-col p-4">
+        {!state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
+          : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
+          : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
+          : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => void run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
+          : <Entries state={state} entries={entries} error={error} />}
+      </main>
+    </div>
+  );
+}
+
+function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return <button type="button" aria-label={label} title={label} onClick={onClick} className="ghost size-9 text-muted hover:text-fg">{children}</button>;
+}
+
+const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex flex-1 items-center justify-center">{children}</div>;
+const ErrorText = ({ error }: { error: string }) => (error ? <p role="alert" className="text-[13px] font-medium text-danger">{error}</p> : null);
+
+function Primary({ busy, children, disabled }: { busy: boolean; children: React.ReactNode; disabled?: boolean }) {
+  return (
+    <button type="submit" disabled={busy || disabled} className="btn-primary flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary text-[14.5px] font-semibold text-white disabled:opacity-60">
+      {busy && <Loader2 size={17} className="animate-spin" />}{children}
+    </button>
+  );
+}
+
+function SignIn({ busy, error, onSubmit }: { busy: boolean; error: string; onSubmit: (u: string, p: string, d: string) => void }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [deviceName, setDeviceName] = useState(defaultDeviceName);
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(username.trim(), password, deviceName.trim()); setPassword(''); }}>
+      <h1 className="text-[18px] font-bold text-fg">Sign in to Moments</h1>
+      <p className="text-[13px] text-muted">Your password never leaves this browser. Keys are derived here, like on the website.</p>
+      <input className="input" autoFocus autoComplete="username" placeholder="Username" aria-label="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+      <input className="input" type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <label className="text-[12.5px] text-muted">This browser’s name (shown in Settings → Devices)
+        <input className="input mt-1" value={deviceName} maxLength={60} onChange={(e) => setDeviceName(e.target.value)} />
+      </label>
+      <ErrorText error={error} />
+      <Primary busy={busy} disabled={!username || !password}>Sign in</Primary>
+    </form>
+  );
+}
+
+function Code({ busy, error, onSubmit, onCancel }: { busy: boolean; error: string; onSubmit: (code: string) => void; onCancel: () => void }) {
+  const [code, setCode] = useState('');
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(code); }}>
+      <h1 className="text-[18px] font-bold text-fg">Two-factor code</h1>
+      <p className="text-[13px] text-muted">Enter the code from your authenticator app, or a recovery code.</p>
+      <input className="input tracking-[0.2em]" autoFocus autoComplete="one-time-code" aria-label="Code" value={code} onChange={(e) => setCode(e.target.value)} />
+      <ErrorText error={error} />
+      <Primary busy={busy} disabled={code.trim().length < 6}>Continue</Primary>
+      <button type="button" className="text-[13px] font-medium text-muted hover:text-fg" onClick={onCancel}>Cancel</button>
+    </form>
+  );
+}
+
+function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: string; busy: boolean; error: string; onSubmit: (p: string) => void; onSignOut: () => void }) {
+  const [password, setPassword] = useState('');
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); onSubmit(password); setPassword(''); }}>
+      <span className="mx-auto mt-4 flex size-14 items-center justify-center rounded-[20px] bg-primary-soft text-primary"><Lock size={24} /></span>
+      <h1 className="text-center text-[18px] font-bold text-fg">Locked</h1>
+      <p className="text-center text-[13px] text-muted">Signed in as <b className="text-fg">@{username}</b>. Enter your password to unlock.</p>
+      <input className="input" type="password" autoFocus autoComplete="current-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <ErrorText error={error} />
+      <Primary busy={busy} disabled={!password}>Unlock</Primary>
+      <button type="button" className="text-[13px] font-medium text-muted hover:text-fg" onClick={onSignOut}>Sign out of this browser</button>
+    </form>
+  );
+}
+
+function Entries({ state, entries, error }: { state: Extract<ExtensionState, { status: 'unlocked' }>; entries: EntrySummary[]; error: string }) {
+  const [q, setQ] = useState('');
+  const shown = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return query ? entries.filter((e) => e.name.toLowerCase().includes(query) || e.maskedUsername.toLowerCase().includes(query)) : entries;
+  }, [entries, q]);
+  if (!state.secureVault) {
+    return (
+      <Centered>
+        <div className="text-center">
+          <ShieldCheck size={28} className="mx-auto text-primary" />
+          <p className="mt-3 text-[14px] font-semibold text-fg">Set up your Secure Vault first</p>
+          <p className="mt-1 text-[13px] text-muted">Open the Vault on the Moments website once, then come back.</p>
+          <a className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-primary" href={`${API_BASE}/vault`} target="_blank" rel="noreferrer">Open Moments <ExternalLink size={13} /></a>
+        </div>
+      </Centered>
+    );
+  }
+  return (
+    <div className="flex flex-1 flex-col gap-3">
+      <label className="search-field flex h-10 items-center gap-2 rounded-full px-3">
+        <Search size={16} className="text-muted" aria-hidden />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your vault" aria-label="Search your vault" className="min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-muted" />
+      </label>
+      <ErrorText error={error} />
+      <ul className="flex-1 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+        {shown.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-muted">{entries.length ? 'No matches' : 'Your vault is empty'}</li>}
+        {shown.map((e) => (
+          <li key={e.id} className="flex items-center gap-3 px-3 py-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><KeyRound size={15} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13.5px] font-medium text-fg">{e.name || 'Untitled'}</span>
+              <span className="block truncate text-[12px] text-muted">{e.maskedUsername || e.type.replace('_', ' ')}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-center text-[11.5px] text-subtle">Locks after {state.autoLockMinutes} min without use · <a className="font-semibold text-primary" href={API_BASE} target="_blank" rel="noreferrer">Open Moments</a></p>
+    </div>
+  );
+}

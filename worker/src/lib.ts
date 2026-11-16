@@ -74,8 +74,31 @@ export async function destroySession(c: Ctx) {
   deleteCookie(c, SESSION_COOKIE, { path: '/' });
 }
 
-/** Requires a valid session; sets `userId`. */
+export const DEVICE_SESSION_DAYS = 30;
+const DEVICE_SLIDE_MS = 10 * 60_000;
+
+/**
+ * Requires a valid session; sets `userId`. Accepts the web app's cookie, or a device session
+ * (browser extension) as `Authorization: Bearer <token>`, which also sets `deviceId`.
+ */
 export const requireAuth: MiddlewareHandler<App> = async (c, next) => {
+  const bearer = /^Bearer ([A-Za-z0-9_-]{20,120})$/.exec(c.req.header('authorization') || '')?.[1];
+  if (bearer && bearer.startsWith('mdt_')) {
+    const t = now();
+    const device = await c.env.DB.prepare(`SELECT id, user_id, expires_at, last_used_at FROM device_sessions WHERE token_hash = ? AND revoked = 0`)
+      .bind(await sha256Hex(bearer))
+      .first<{ id: string; user_id: string; expires_at: number; last_used_at: number }>();
+    if (!device || device.expires_at < t) fail(401, 'This device was signed out. Sign in again.');
+    // Sliding 30-day expiry, written at most every 10 minutes.
+    if (t - device!.last_used_at > DEVICE_SLIDE_MS) {
+      c.executionCtx.waitUntil(c.env.DB.prepare(`UPDATE device_sessions SET last_used_at = ?, expires_at = ? WHERE id = ?`)
+        .bind(t, t + DEVICE_SESSION_DAYS * 86_400_000, device!.id).run().catch(() => {}));
+    }
+    c.set('userId', device!.user_id);
+    c.set('deviceId', device!.id);
+    await next();
+    return;
+  }
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) fail(401, 'Not signed in');
   const row = await c.env.DB.prepare(`SELECT user_id, expires_at FROM sessions WHERE token_hash = ?`)
@@ -120,8 +143,21 @@ export function hexToBytes(hex: string) {
   return out;
 }
 
-/** Requires a signed-in admin. */
+/**
+ * Refuses device sessions (the browser extension) on admin and account-changing routes:
+ * a stolen extension token must never be able to change the password, 2FA, keys or devices.
+ */
+export function rejectDevice(c: Ctx) {
+  if (c.get('deviceId')) fail(403, 'Not available from the browser extension. Use the Moments website.');
+}
+export const webSessionOnly: MiddlewareHandler<App> = async (c, next) => {
+  rejectDevice(c);
+  await next();
+};
+
+/** Requires a signed-in admin (web session only). */
 export const requireAdmin: MiddlewareHandler<App> = async (c, next) => {
+  rejectDevice(c);
   const row = await c.env.DB.prepare(`SELECT is_admin FROM users WHERE id = ?`).bind(c.get('userId')).first<{ is_admin: number }>();
   if (!row?.is_admin) fail(403, 'Admins only');
   await next();

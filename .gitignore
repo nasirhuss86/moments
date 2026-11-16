@@ -31,3 +31,7 @@ public/moments-runner.mjs
 automation-runner/data/
 automation-runner/.env
 .env.azure
+
+# Browser extension build output
+extension/dist/
+extension/*.zip

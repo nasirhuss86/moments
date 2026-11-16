@@ -109,6 +109,9 @@ export default {
       ]);
     }
     await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(t).run();
+    const hasDevices = await env.DB.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'device_sessions'`).first();
+    // Expired or revoked device sessions are kept a week for the security log, then removed.
+    if (hasDevices) await env.DB.prepare(`DELETE FROM device_sessions WHERE expires_at < ? OR (revoked = 1 AND last_used_at < ?)`).bind(t, t - 7 * 86_400_000).run();
     // Keeps every account in sync: confirm new copies, re-create missing or corrupt ones.
     await sweepDrops(env);
     await sweepWebhooks(env, _event.cron === '17 3 * * *');

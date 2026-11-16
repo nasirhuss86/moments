@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Env } from './env';
-import { body, fail, newId, now, requireAuth, toHex, type App, type Ctx } from './lib';
+import { body, fail, newId, now, requireAuth, toHex, webSessionOnly, type App, type Ctx } from './lib';
 import { notifyOnce } from './notifications';
 import { checkStepUp } from './stepup';
 
@@ -226,8 +226,8 @@ export async function sweepWebhooks(env: Env, daily: boolean) {
 // --- Owner API ---------------------------------------------------------------------------------
 
 export const webhooks = new Hono<App>();
-webhooks.use('/webhooks', requireAuth);
-webhooks.use('/webhooks/*', requireAuth);
+webhooks.use('/webhooks', requireAuth, webSessionOnly);
+webhooks.use('/webhooks/*', requireAuth, webSessionOnly);
 
 function parseEvents(raw: unknown): string[] {
   if (!Array.isArray(raw)) fail(400, 'Choose at least one event');

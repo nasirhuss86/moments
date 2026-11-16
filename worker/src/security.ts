@@ -15,7 +15,9 @@ export type SecurityEventType =
   | 'cloud_account_disconnected'
   | 'step_up_granted'
   | 'step_up_failed'
-  | 'step_up_used';
+  | 'step_up_used'
+  | 'device_signed_in'
+  | 'device_revoked';
 
 export async function recordSecurityEvent(c: Ctx, userId: string, type: SecurityEventType) {
   const address = c.req.header('cf-connecting-ip') || '';

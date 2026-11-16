@@ -39,6 +39,7 @@ export async function issueStepUp(c: Ctx, userId: string) {
 
 /** Throws a step-up 403 unless the request carries a live token for this user and session. */
 export async function checkStepUp(c: Ctx) {
+  if (c.get('deviceId')) stepUpRequired('Not available from the browser extension. Use the Moments website.');
   const token = c.req.header('x-step-up') || '';
   if (!/^[0-9a-f]{64}$/.test(token)) stepUpRequired();
   const session = await sessionHash(c);

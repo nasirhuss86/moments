@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { body, fail, newId, now, requireAuth, sha256Hex, str, type App, type Ctx } from '../lib';
+import { body, fail, newId, now, requireAuth, sha256Hex, str, webSessionOnly, type App, type Ctx } from '../lib';
 import { loadAccounts, providerFor, randomId, readReplica, replicate } from '../storage';
 import { emitWebhook } from '../webhooks';
 import { checkStepUp } from '../stepup';
@@ -137,7 +137,7 @@ async function authenticateApiKey(c: Ctx, requiredPerm: 'read' | 'write' | 'full
 // 1. API Keys Management (for logged-in user in Settings)
 // -----------------------------------------------------------------------------
 
-apiV1.get('/developer/keys', requireAuth, async (c) => {
+apiV1.get('/developer/keys', requireAuth, webSessionOnly, async (c) => {
   const userId = c.get('userId');
   const rows = await c.env.DB.prepare(
     `SELECT id, name, key_prefix, permissions, created_at, last_used_at, revoked FROM api_keys WHERE user_id = ? AND COALESCE(purpose, '') != 'transfer' ORDER BY created_at DESC`
@@ -158,7 +158,7 @@ apiV1.get('/developer/keys', requireAuth, async (c) => {
   });
 });
 
-apiV1.post('/developer/keys', requireAuth, async (c) => {
+apiV1.post('/developer/keys', requireAuth, webSessionOnly, async (c) => {
   await checkStepUp(c);
   const userId = c.get('userId');
   const b = await body<{ name: string; permissions?: 'full' | 'read' | 'write'; vaultKeyEnc: string; keyHash: string; keyPrefix: string }>(c);
@@ -192,7 +192,7 @@ apiV1.post('/developer/keys', requireAuth, async (c) => {
   });
 });
 
-apiV1.delete('/developer/keys/:id', requireAuth, async (c) => {
+apiV1.delete('/developer/keys/:id', requireAuth, webSessionOnly, async (c) => {
   const userId = c.get('userId');
   const keyId = c.req.param('id');
   await c.env.DB.prepare(`UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ?`)

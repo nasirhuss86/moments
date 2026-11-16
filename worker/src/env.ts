@@ -30,4 +30,6 @@ export interface Env {
 
 export interface Vars {
   userId: string;
+  /** Set when the request came from a device session (browser extension) instead of the web cookie. */
+  deviceId?: string;
 }

@@ -111,6 +111,27 @@ For production, store these as Worker secrets (names only; never put values in w
 
 After changing provider settings, reconnect that account in Settings → Connected storage. Google restricts entire-drive access to consented test users until its restricted-scope review is complete.
 
+## Browser extension (Chrome / Edge)
+
+The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. Phase 7.0 covers sign-in, lock and unlock; password fill, 2FA codes and "Save to Moments" follow.
+
+- **Build:** `npm run ext:build`. To point it at another API, set `VITE_EXT_API_BASE` first, for example `VITE_EXT_API_BASE=http://127.0.0.1:8790 npm run ext:build`. Other commands: `npm run ext:dev` rebuilds on change, and `npm run ext:zip` makes a store-ready zip without source maps.
+- **Load it:** open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick `extension/dist`.
+- **Sign in:** use your Moments username and password in the popup. The password stays in the browser. The extension derives your keys locally, exactly like the website, then forgets the password. If 2FA is on, it asks for a code.
+- **Where things are kept:**
+  - The device token (revocable) is in `chrome.storage.local`.
+  - The keys are only in memory and `chrome.storage.session`, which is never written to disk and is cleared when the browser restarts.
+  - No passwords or entries are stored.
+- **Locking:** after your Secure Vault auto-lock time, when the computer locks, when the browser restarts, or from the Lock button. **Sign out** also revokes the device.
+- **Devices:** Settings → Security lists signed-in extensions, each with Revoke. "Sign out other devices" and changing your password revoke them all.
+- **What extensions can't do:** extension tokens are refused on admin pages and on account changes (password, 2FA, API keys, webhooks, devices, and anything that needs password confirmation).
+- **Permissions so far:**
+  - `storage` keeps the device token and the in-memory keys.
+  - `alarms` runs the auto-lock timer.
+  - `idle` locks when the computer locks.
+  - Host access to the Moments API origin only.
+- **Tests:** `npm run ext:test` runs the unit tests. `npm run test:api:devices` covers device sessions against a local test Worker. `npm run ext:e2e` drives the built extension in real Chrome over the DevTools protocol (`Extensions.loadUnpacked`); set `MOMENTS_API_TEST_ORIGIN` and build with the matching `VITE_EXT_API_BASE`. Set `MOMENTS_E2E_CHROME` to an Edge path to test Edge.
+
 ## Deploy
 
 1. `npx wrangler login`

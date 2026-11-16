@@ -1,0 +1,228 @@
+/**
+ * Key custody for the extension (rule 7 of the brief).
+ *
+ * - The keys live as CryptoKeys in this worker's memory.
+ * - MV3 stops idle workers, so the raw key bytes are also kept in `chrome.storage.session`
+ *   (memory only, cleared on browser restart, TRUSTED_CONTEXTS so content scripts can't read it).
+ * - Nothing secret ever goes to `storage.local`/`sync`, IndexedDB or the Cache API. The device
+ *   token in `storage.local` is a revocable bearer token, not a key.
+ */
+import { b64u, derivePasswordKeys, fromB64u, importAes, importHmac, unwrapRaw } from '../../../src/services/vault';
+import { openSecretEnvelope, type SecretEntry } from '../../../src/services/secrets';
+import { api, ApiError, setDeviceToken } from './api';
+import { maskUsername, type EntrySummary, type ExtensionState } from '../shared/protocol';
+
+export interface Device {
+  token: string;
+  deviceId: string;
+  userId: string;
+  username: string;
+  wrappedVaultKey: string;
+  wrappedHashKey: string;
+}
+
+interface Keys { vault: CryptoKey; hash: CryptoKey; secure: CryptoKey | null }
+interface StoredKeys { userId: string; vault: string; hash: string; secure: string | null }
+
+/** Decrypted index: names, usernames, URL rules, whether a TOTP exists. Never passwords. */
+export interface IndexEntry extends EntrySummary { usernames: string[]; urls: { url: string; matchRule: string }[] }
+
+let keys: Keys | null = null;
+let index: IndexEntry[] | null = null;
+let pending2fa: { username: string; challengeToken: string; encKey: CryptoKey; deviceName: string; expires: number } | null = null;
+
+void chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
+
+export async function getDevice(): Promise<Device | null> {
+  const { device } = await chrome.storage.local.get('device');
+  return (device as Device | undefined) ?? null;
+}
+
+async function setDevice(device: Device | null) {
+  if (device) await chrome.storage.local.set({ device });
+  else await chrome.storage.local.remove('device');
+  setDeviceToken(device?.token ?? null);
+}
+
+/** Restores keys after the worker restarted (same browser session only). */
+async function rehydrate(): Promise<Keys | null> {
+  if (keys) return keys;
+  const device = await getDevice();
+  setDeviceToken(device?.token ?? null);
+  const { keys: stored } = await chrome.storage.session.get('keys');
+  const s = stored as StoredKeys | undefined;
+  if (!device || !s || s.userId !== device.userId) return null;
+  keys = {
+    vault: await importAes(fromB64u(s.vault), false),
+    hash: await importHmac(fromB64u(s.hash)),
+    secure: s.secure ? await importAes(fromB64u(s.secure), false) : null,
+  };
+  return keys;
+}
+
+export async function state(): Promise<ExtensionState> {
+  const device = await getDevice();
+  if (pending2fa && pending2fa.expires > Date.now()) return { status: 'twoFactor', username: pending2fa.username };
+  if (!device) return { status: 'signedOut' };
+  const k = await rehydrate();
+  if (!k) return { status: 'locked', username: device.username };
+  return { status: 'unlocked', username: device.username, secureVault: Boolean(k.secure), autoLockMinutes: await autoLockMinutes() };
+}
+
+// --- Sign-in and unlock ------------------------------------------------------------------------
+
+interface DeviceSignIn { token: string; deviceId: string; account: { id: string; username: string; wrappedVaultKey: string; wrappedHashKey: string } }
+
+async function deriveFor(username: string, password: string) {
+  const kdf = await api<{ kdfSalt: string; kdfIterations: number }>('/auth/prelogin', { body: { username } });
+  return derivePasswordKeys(password, kdf.kdfSalt, kdf.kdfIterations);
+}
+
+export async function signIn(username: string, password: string, deviceName: string) {
+  setDeviceToken(null);
+  const { authKey, encKey } = await deriveFor(username, password);
+  const r = await api<DeviceSignIn | { requiresTwoFactor: true; challengeToken: string }>('/auth/device', { body: { username, authKey, deviceName } });
+  if ('requiresTwoFactor' in r) {
+    // Only the derived key is held, in memory, for at most 5 minutes; the password is gone.
+    pending2fa = { username, challengeToken: r.challengeToken, encKey, deviceName, expires: Date.now() + 5 * 60_000 };
+    return;
+  }
+  await finishSignIn(r, encKey);
+}
+
+export async function completeTwoFactor(code: string) {
+  const p = pending2fa;
+  if (!p || p.expires < Date.now()) { pending2fa = null; throw new Error('Sign-in timed out. Start again.'); }
+  const r = await api<DeviceSignIn>('/auth/device/2fa', { body: { challengeToken: p.challengeToken, code: code.trim(), deviceName: p.deviceName } });
+  pending2fa = null;
+  await finishSignIn(r, p.encKey);
+}
+
+async function finishSignIn(r: DeviceSignIn, encKey: CryptoKey) {
+  const device: Device = { token: r.token, deviceId: r.deviceId, userId: r.account.id, username: r.account.username, wrappedVaultKey: r.account.wrappedVaultKey, wrappedHashKey: r.account.wrappedHashKey };
+  await setDevice(device);
+  await openKeys(device, encKey);
+}
+
+export async function unlock(password: string) {
+  const device = await getDevice();
+  if (!device) throw new Error('Sign in first.');
+  setDeviceToken(device.token);
+  const { authKey, encKey } = await deriveFor(device.username, password);
+  try {
+    await api('/me/verify-password', { body: { authKey } });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401 && /signed out|expired/i.test(e.message)) { await forgetDevice(); throw new Error('This browser was signed out. Sign in again.'); }
+    throw e;
+  }
+  await openKeys(device, encKey);
+}
+
+/** Unwraps the vault, hash and Secure Vault keys exactly like the web app, then keeps only the keys. */
+async function openKeys(device: Device, encKey: CryptoKey) {
+  const vaultRaw = await unwrapRaw(device.wrappedVaultKey, encKey);
+  const vaultKey = await importAes(vaultRaw, false);
+  const hashRaw = await unwrapRaw(device.wrappedHashKey, vaultKey);
+  const { wrappedSecureKey } = await api<{ wrappedSecureKey: string | null }>('/me/secure-key');
+  let secureRaw: Uint8Array<ArrayBuffer> | null = null;
+  if (wrappedSecureKey) {
+    try { secureRaw = await unwrapRaw(wrappedSecureKey, encKey, 'secure-key'); } catch { throw new Error('This password couldn’t unlock the Secure Vault.'); }
+  }
+  try {
+    keys = { vault: vaultKey, hash: await importHmac(hashRaw), secure: secureRaw ? await importAes(secureRaw, false) : null };
+    const stored: StoredKeys = { userId: device.userId, vault: b64u(vaultRaw), hash: b64u(hashRaw), secure: secureRaw ? b64u(secureRaw) : null };
+    await chrome.storage.session.set({ keys: stored, lastActivity: Date.now() });
+  } finally {
+    vaultRaw.fill(0); hashRaw.fill(0); secureRaw?.fill(0);
+  }
+  index = null;
+}
+
+// --- Lock, sign out ----------------------------------------------------------------------------
+
+export async function lock() {
+  keys = null;
+  index = null;
+  pending2fa = null;
+  await chrome.storage.session.clear();
+}
+
+async function forgetDevice() {
+  await lock();
+  await setDevice(null);
+}
+
+export async function signOut() {
+  const device = await getDevice();
+  if (device) {
+    setDeviceToken(device.token);
+    await api('/me/device/logout', { body: {} }).catch(() => {}); // best effort; local data goes regardless
+  }
+  await forgetDevice();
+}
+
+// --- Auto-lock -----------------------------------------------------------------------------------
+
+const AUTO_LOCK: Record<string, number> = { '1': 1, '5': 5, '15': 15, '60': 60, leave: 15 };
+
+/** The user's Secure Vault auto-lock setting from their synced preferences (default 5 minutes). */
+async function autoLockMinutes(): Promise<number> {
+  const { autoLock } = await chrome.storage.session.get('autoLock');
+  if (typeof autoLock === 'number') return autoLock;
+  let minutes = 5;
+  try {
+    const prefs = await api<{ preferences?: { security?: { secureVaultAutoLock?: string } } } | null>('/me/preferences');
+    minutes = AUTO_LOCK[prefs?.preferences?.security?.secureVaultAutoLock ?? '5'] ?? 5;
+  } catch { /* keep the default */ }
+  await chrome.storage.session.set({ autoLock: minutes });
+  return minutes;
+}
+
+export const touch = () => chrome.storage.session.set({ lastActivity: Date.now() });
+
+export async function lockIfIdle() {
+  const { lastActivity, autoLock } = await chrome.storage.session.get(['lastActivity', 'autoLock']);
+  if (typeof lastActivity !== 'number') return;
+  const minutes = typeof autoLock === 'number' ? autoLock : 5;
+  if (Date.now() - lastActivity > minutes * 60_000) await lock();
+}
+
+// --- Entry index -------------------------------------------------------------------------------
+
+async function listRecords() {
+  const rows: { id: string; encData: string; wrappedKey: string }[] = [];
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({ limit: '200' });
+    if (cursor) params.set('cursor', cursor);
+    const page = await api<{ secrets: typeof rows; next: string | null }>(`/secrets?${params}`);
+    rows.push(...page.secrets);
+    cursor = page.next ?? '';
+  } while (cursor);
+  return rows;
+}
+
+export async function entries(): Promise<IndexEntry[]> {
+  const k = await rehydrate();
+  if (!k) throw new Error('Locked');
+  if (!k.secure) return [];
+  if (index) return index;
+  const secure = k.secure;
+  const opened = await Promise.all((await listRecords()).map(async (row) => {
+    let entry: SecretEntry | null = null;
+    try { entry = await openSecretEnvelope(row, secure); } catch { return null; }
+    const usernames = entry.type === 'login' ? entry.usernames.filter(Boolean) : [];
+    const item: IndexEntry = {
+      id: row.id, name: entry.name, type: entry.type, usernames,
+      maskedUsername: maskUsername(usernames[0] ?? ''),
+      urls: entry.type === 'login' ? entry.urls.map((u) => ({ url: u.url, matchRule: u.matchRule })) : [],
+      hasTotp: entry.type === 'login' && Boolean(entry.totpSecret),
+    };
+    entry = null; // drop the decrypted secret values; only the index above is kept
+    return item;
+  }));
+  index = opened.filter((x): x is IndexEntry => Boolean(x)).sort((a, b) => a.name.localeCompare(b.name));
+  return index;
+}
+
+export const summaries = (list: IndexEntry[]): EntrySummary[] => list.map(({ id, name, type, maskedUsername, hasTotp }) => ({ id, name, type, maskedUsername, hasTotp }));

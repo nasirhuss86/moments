@@ -1,0 +1,6 @@
+@import "../../../src/index.css";
+@source "../";
+@source "../../../src/components/ui";
+
+html, body { width: 360px; min-height: 480px; margin: 0; }
+body { background: var(--bg); color: var(--fg); overflow-x: hidden; }

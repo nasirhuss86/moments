@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
 import { SecurityControls } from '../components/SecurityControls';
+import { DevicesList } from '../components/DevicesList';
 import { cn } from '../utils/format';
 import { post } from '../services/api';
 import { useLibrary } from '../stores/library';
@@ -314,6 +315,7 @@ export default function Settings() {
           <Row icon={Search} label="On-device search" detail="Your library is searched in this browser, never on a server" />
           <Row icon={KeyRound} label="Change password" detail="We can’t reset it, so keep it safe" onClick={() => setPassword(true)} />
           <Row icon={Smartphone} label="Sign out other devices" detail="Keeps this device signed in" onClick={() => setSignOutOthers(true)} />
+          <DevicesList />
           <SecurityControls />
           <Row icon={LogOut} label="Sign out" danger onClick={() => void logout().then(() => navigate('/login', { replace: true }))} />
         </Group>
