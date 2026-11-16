@@ -5,6 +5,7 @@ import { Logo } from '../../../src/components/ui/Logo';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
 import { IconBtn, send } from './rpc';
 import { AddAuthenticator, Codes } from './Codes';
+import { Saves } from './Saves';
 
 const API_BASE: string = import.meta.env.VITE_EXT_API_BASE;
 
@@ -63,18 +64,18 @@ export function App() {
 
 /** Unlocked view: Passwords and 2FA codes, plus confirming an authenticator scanned from the right-click menu. */
 function Unlocked({ state, entries, error }: { state: Extract<ExtensionState, { status: 'unlocked' }>; entries: EntrySummary[]; error: string }) {
-  const [tab, setTab] = useState<'passwords' | 'codes'>(location.hash === '#authenticator' ? 'codes' : 'passwords');
+  const [tab, setTab] = useState<'passwords' | 'codes' | 'saves'>(location.hash === '#authenticator' ? 'codes' : 'passwords');
   const [pending, setPending] = useState<PendingAuthenticator | null>(null);
   useEffect(() => { void send({ type: 'totp.pending' }).then((r) => { if (r.ok && r.pending) { setPending(r.pending); setTab('codes'); } }); }, []);
   if (pending) return <AddAuthenticator pending={pending} onDone={() => { setPending(null); setTab('codes'); }} />;
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex gap-1 rounded-2xl bg-fg/[0.05] p-1" role="tablist">
-        {(['passwords', 'codes'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 flex-1 rounded-xl text-[13px] font-semibold ${tab === t ? 'bg-surface text-fg shadow-sm' : 'text-muted'}`}>{t === 'passwords' ? 'Passwords' : '2FA codes'}</button>
+        {(['passwords', 'codes', 'saves'] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 flex-1 rounded-xl text-[13px] font-semibold ${tab === t ? 'bg-surface text-fg shadow-sm' : 'text-muted'}`}>{t === 'passwords' ? 'Passwords' : t === 'codes' ? '2FA codes' : 'Saves'}</button>
         ))}
       </div>
-      {tab === 'passwords' ? <Entries state={state} entries={entries} error={error} /> : <Codes onPending={setPending} />}
+      {tab === 'passwords' ? <Entries state={state} entries={entries} error={error} /> : tab === 'codes' ? <Codes onPending={setPending} /> : <Saves />}
     </div>
   );
 }

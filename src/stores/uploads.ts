@@ -2,15 +2,21 @@ import { create } from 'zustand';
 import type { ItemMeta, Parts, UploadItem } from '../types';
 import { applyMetadataOverride } from '../services/upload-metadata.mjs';
 import { api, post } from '../services/api';
-import { PART_SIZE, seedMedia } from '../services/media';
+import { seedMedia } from '../services/media';
 import { keyring } from '../services/keyring';
 import { prepareFile, type Prepared } from '../services/processing';
-import { encryptBytes, encryptJson, keystore, newKey, wrapRaw } from '../services/vault';
+import { keystore } from '../services/vault';
+import { completeItem, registerItem, uploadItemParts, type UploadTransport } from '../services/uploadCore';
 import { useLibrary, type ItemRow } from './library';
 import { useProcessing } from './processing';
 
 const MAX_PARALLEL = 3;
-const PART_RETRIES = 4;
+
+/** The web app talks to the API with its session cookie. */
+const webTransport: UploadTransport = {
+  json: (method, path, body) => (method === 'GET' ? api(path) : post(path, body)),
+  putPart: async (path, data, headers, signal) => { await api(path, { method: 'PUT', raw: data, signal, headers }); },
+};
 
 interface Job {
   file: File;
@@ -40,7 +46,6 @@ interface UploadState {
   clearFinished: () => void;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const useUploads = create<UploadState>()((set, get) => {
   const patch = (id: string, p: Partial<UploadItem>) => set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ...p } : it)) }));
@@ -53,20 +58,6 @@ export const useUploads = create<UploadState>()((set, get) => {
       .slice(0, Math.max(0, MAX_PARALLEL - active))
       .forEach((i) => void run(i.id));
   };
-
-  async function putPart(itemId: string, variant: keyof Parts, part: number, data: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
-    // Checksum of the encrypted bytes lets the server verify every stored copy later.
-    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await api(`/items/${itemId}/blob/${variant}/${part}`, { method: 'PUT', raw: data, signal, headers: { 'x-content-sha256': sha } });
-        return;
-      } catch (e) {
-        if ((e as Error).name === 'AbortError' || attempt >= PART_RETRIES) throw e;
-        await sleep(1500 * 2 ** attempt);
-      }
-    }
-  }
 
   const run = async (id: string) => {
     const job = jobs.get(id);
@@ -92,43 +83,24 @@ export const useUploads = create<UploadState>()((set, get) => {
         }
       }
 
-      // 3. Encrypt metadata with a fresh per-file key and register the item.
+      // 3. Encrypt metadata with a fresh per-file key and register the item (shared upload core).
       if (!job.itemId) {
-        const { key, raw } = await newKey();
-        const parts: Parts = { thumb: prep.thumb ? 1 : 0, preview: prep.preview ? 1 : 0, orig: Math.max(1, Math.ceil(job.file.size / PART_SIZE)) };
-        const encMeta = await encryptJson(key, prep.meta);
-        const wrappedKey = await wrapRaw(raw, keystore.vault());
-        const res = await post<{ id: string }>('/items', { kind: prep.kind, encMeta, wrappedKey, size: job.file.size, contentHash: prep.contentHash, parts });
-        job.itemId = res.id;
-        job.key = key;
-        job.parts = parts;
-        job.row = { id: res.id, kind: prep.kind, encMeta, wrappedKey, size: job.file.size, contentHash: prep.contentHash, parts, status: 'ready', favorite: false, deletedAt: null, createdAt: Date.now() };
-        keyring.setItem({ type: 'own' }, res.id, key);
+        const reg = await registerItem(webTransport, prep, job.file.size, keystore.vault());
+        job.itemId = reg.itemId;
+        job.key = reg.key;
+        job.parts = reg.parts;
+        job.row = { id: reg.itemId, kind: prep.kind, encMeta: reg.encMeta, wrappedKey: reg.wrappedKey, size: job.file.size, contentHash: prep.contentHash, parts: reg.parts, status: 'ready', favorite: false, deletedAt: null, createdAt: Date.now() };
+        keyring.setItem({ type: 'own' }, reg.itemId, reg.key);
       }
       const itemId = job.itemId!;
-      const key = job.key!;
       const parts = job.parts!;
 
       // 4. Upload encrypted chunks. Already-stored parts are skipped, so retries resume.
-      const { parts: done } = await api<{ parts: string[] }>(`/items/${itemId}/parts`);
-      const have = new Set(done);
       patch(id, { status: 'uploading' });
-      const total = (prep.thumb?.size ?? 0) + (prep.preview?.size ?? 0) + job.file.size;
-      let sent = 0;
-      const step = async (variant: keyof Parts, part: number, blob: Blob) => {
-        if (!have.has(`${variant}:${part}`)) {
-          const enc = await encryptBytes(key, await blob.arrayBuffer(), `${variant}:${part}`);
-          await putPart(itemId, variant, part, enc, signal);
-        }
-        sent += blob.size;
-        patch(id, { progress: Math.min(0.99, sent / total) });
-      };
-      if (prep.thumb) await step('thumb', 0, prep.thumb);
-      if (prep.preview) await step('preview', 0, prep.preview);
-      for (let i = 0; i < parts.orig; i++) await step('orig', i, job.file.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+      await uploadItemParts(webTransport, { itemId, key: job.key!, parts }, prep, job.file, { signal, onProgress: (progress) => patch(id, { progress }) });
 
       // 5. Seal the item and show it straight away (from the local copy).
-      await post(`/items/${itemId}/complete`);
+      await completeItem(webTransport, itemId);
       if (prep.thumb) seedMedia(itemId, 'thumb', prep.thumb);
       if (prep.preview) seedMedia(itemId, 'preview', prep.preview);
       if (prep.kind !== 'file') seedMedia(itemId, 'orig', job.file);

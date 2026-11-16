@@ -9,7 +9,8 @@ import { registerSecureVaultClearer } from './secureVault';
 export type Variant = 'thumb' | 'preview' | 'orig';
 
 /** Large parts so each file is a few objects on storage. */
-export const PART_SIZE = 16 * 1024 * 1024;
+import { PART_SIZE } from './uploadCore';
+export { PART_SIZE };
 
 const MAX_PARALLEL = 6;
 /** Parts of one file downloaded at the same time (each part is up to 16 MB). */

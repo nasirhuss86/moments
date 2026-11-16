@@ -6,6 +6,10 @@ import { parseContentRequest, parseInlineRequest, parsePopupRequest, type PopupR
 import { completeTwoFactor, entries, lock, lockIfIdle, openEntry, signIn, signOut, state, summaries, touch, unlock } from './vault';
 import { fillActiveTab, forgetPending, handleContent, handleInline, syncContentScripts, tabMatches } from './fill';
 import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
+import { albumTitle, buildMenus, cancelSave, capturePage, isPipelineSite, listJobs, onSaveProgress, sendToPipeline, startSave, titleFor } from './save';
+
+/** Keeps the right-click menu in step with lock state (album names only while unlocked). */
+const syncMenus = async () => buildMenus((await state()).status === 'unlocked').catch(() => {});
 
 const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
 
@@ -23,6 +27,7 @@ async function lockAll() {
   forgetPending();
   forgetAuthenticator();
   await lock();
+  void syncMenus();
 }
 
 async function handlePopup(raw: unknown): Promise<PopupResponse> {
@@ -31,11 +36,31 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
   try {
     switch (msg.type) {
       case 'state.get': break;
-      case 'auth.signIn': await signIn(msg.username, msg.password, msg.deviceName); break;
-      case 'auth.twoFactor': await completeTwoFactor(msg.code); break;
-      case 'vault.unlock': await unlock(msg.password); break;
+      case 'auth.signIn': await signIn(msg.username, msg.password, msg.deviceName); void syncMenus(); break;
+      case 'auth.twoFactor': await completeTwoFactor(msg.code); void syncMenus(); break;
+      case 'vault.unlock': await unlock(msg.password); void syncMenus(); break;
       case 'vault.lock': await lockAll(); break;
-      case 'auth.signOut': forgetPending(); await signOut(); break;
+      case 'auth.signOut': forgetPending(); await signOut(); void syncMenus(); break;
+      case 'saves.list': return { ok: true, state: await state(), saves: listJobs() };
+      case 'saves.cancel': await cancelSave(msg.id); return { ok: true, state: await state(), saves: listJobs() };
+      case 'saves.start': {
+        const st = await state();
+        if (st.status !== 'unlocked') return { ok: true, state: st };
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const albumName = msg.albumId ? albumTitle(msg.albumId) : 'Library';
+        if (msg.target === 'pipeline') {
+          const url = msg.url ?? tab?.url ?? '';
+          if (!isPipelineSite(url)) throw new Error('Open a video page on a supported site first.');
+          await sendToPipeline(url, tab?.title ?? 'Video');
+        } else if (msg.target === 'page') {
+          if (tab?.windowId === undefined) throw new Error('No page to capture.');
+          await startSave({ url: await capturePage(tab.windowId), albumId: msg.albumId, albumTitle: albumName, withLogin: false, title: `${(tab.title ?? 'Page').slice(0, 90)} (screenshot).png`, kind: 'screenshot' });
+        } else {
+          if (!msg.url) throw new Error('No file to save.');
+          await startSave({ url: msg.url, albumId: msg.albumId, albumTitle: albumName, withLogin: false, title: titleFor(msg.url, 'Saved from the web'), kind: 'url' });
+        }
+        return { ok: true, state: st, saves: listJobs() };
+      }
       case 'sites.sync': await syncContentScripts(); break;
       case 'clipboard.clearLater': await chrome.alarms.create('clipboard-clear', { delayInMinutes: 0.5 }); break;
       case 'settings.get': return { ok: true, state: await state(), settings: await getSettings() };
@@ -85,6 +110,15 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
   const type = (raw as { type?: unknown } | null)?.type;
   if (fromExtensionPage(sender)) {
     if ((raw as { target?: string } | null)?.target === 'offscreen') return false; // meant for the offscreen document
+    // Progress from the offscreen save worker.
+    const r = raw as { target?: string; type?: string; id?: unknown; status?: unknown; progress?: unknown; error?: unknown } | null;
+    if (r?.target === 'background' && r.type === 'save.progress' && sender.url?.includes('/offscreen.html')) {
+      const statuses = ['saving', 'done', 'error', 'cancelled', 'duplicate'];
+      if (typeof r.id === 'string' && statuses.includes(String(r.status))) {
+        onSaveProgress({ id: r.id, status: r.status as 'saving', progress: typeof r.progress === 'number' ? r.progress : undefined, error: typeof r.error === 'string' ? r.error.slice(0, 300) : undefined });
+      }
+      return false;
+    }
     if (typeof type === 'string' && type.startsWith('inline.')) {
       const msg = parseInlineRequest(raw);
       if (!msg || !sender.tab) return false;
@@ -105,18 +139,37 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
   return true;
 });
 
-// Right-click "Scan QR code": capture the visible tab (the click grants activeTab), then confirm in the popup.
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: 'moments-scan-qr', title: 'Scan QR code for Moments authenticator', contexts: ['image', 'page'] });
-});
+// Right-click menu: Save to Moments (library/albums), the downloader for video sites, and QR scan.
+chrome.runtime.onInstalled.addListener(() => void syncMenus());
+chrome.runtime.onStartup.addListener(() => void syncMenus());
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== 'moments-scan-qr') return;
+  const id = String(info.menuItemId);
   void (async () => {
-    if ((await state()).status === 'unlocked') {
-      await scanVisibleTab(tab?.windowId).catch(() => {});
+    const unlocked = (await state()).status === 'unlocked';
+    const openPopup = () => chrome.action.openPopup().catch(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 380, height: 600 }));
+    if (id === 'moments-scan-qr') {
+      if (unlocked) await scanVisibleTab(tab?.windowId).catch(() => {});
+      await chrome.action.openPopup().catch(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html#authenticator'), type: 'popup', width: 380, height: 600 }));
+      return;
     }
-    // Opens the popup where the user confirms (or unlocks first). Falls back to a small window.
-    await chrome.action.openPopup().catch(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html#authenticator'), type: 'popup', width: 380, height: 600 }));
+    if (!unlocked) { await openPopup(); return; }
+    if (id === 'moments-pipeline') {
+      const target = info.linkUrl && isPipelineSite(info.linkUrl) ? info.linkUrl : info.pageUrl ?? tab?.url ?? '';
+      await sendToPipeline(target, tab?.title ?? 'Video').catch(() => {});
+      return;
+    }
+    if (!id.startsWith('save|') || id === 'save|locked' || id === 'save|sep') return;
+    const [, album, login] = id.split('|');
+    const albumId = album === 'library' ? null : album;
+    const albumName = albumId ? albumTitle(albumId) : 'Library';
+    const media = info.mediaType === 'image' || info.mediaType === 'video' ? info.srcUrl : undefined;
+    const url = media ?? info.linkUrl;
+    try {
+      if (url) await startSave({ url, albumId, albumTitle: albumName, withLogin: login === 'login', title: titleFor(url, tab?.title ?? 'Saved from the web'), kind: 'url' });
+      else if (tab?.windowId !== undefined) await startSave({ url: await capturePage(tab.windowId), albumId, albumTitle: albumName, withLogin: false, title: `${(tab.title ?? 'Page').slice(0, 90)} (screenshot).png`, kind: 'screenshot' });
+    } catch (e) {
+      void chrome.notifications.create({ type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'), title: 'Couldn’t save to Moments', message: (e as Error).message || 'Something went wrong' });
+    }
   })();
 });
 
@@ -132,6 +185,8 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'clipboard-clear') void clearClipboard().catch(() => {});
 });
 chrome.idle.onStateChanged.addListener((s) => { if (s === 'locked') void lockAll(); });
+// Auto-lock from the alarm also needs the menu to drop album names.
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'auto-lock') void state().then((st) => { if (st.status !== 'unlocked') void syncMenus(); }); });
 
 // Field icons on every site only when the user granted the optional host permission.
 void syncContentScripts().catch(() => {});

@@ -269,3 +269,22 @@ export async function verifyPassword(password: string) {
   const { authKey } = await deriveFor(device.username, password);
   await api('/me/verify-password', { body: { authKey } });
 }
+
+/** The unlocked vault key (wraps item and album keys). */
+export async function vaultKey(): Promise<CryptoKey> {
+  const k = await rehydrate();
+  if (!k) throw new Error('Moments is locked');
+  return k.vault;
+}
+
+/**
+ * Raw vault and hash keys for the offscreen save page, which encrypts uploads in the same extension.
+ * Read from storage.session (memory only); never passed to content scripts or web pages.
+ */
+export async function rawKeysForOffscreen(): Promise<{ vault: string; hash: string; token: string }> {
+  const device = await getDevice();
+  const { keys: stored } = await chrome.storage.session.get('keys');
+  const s = stored as StoredKeys | undefined;
+  if (!device || !s || s.userId !== device.userId) throw new Error('Moments is locked');
+  return { vault: s.vault, hash: s.hash, token: device.token };
+}

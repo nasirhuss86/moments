@@ -13,6 +13,7 @@ import { createSecretEnvelope, generateTotpCode, parseOtpAuthUri, updateSecretCi
 import { api } from './api';
 import { entries, invalidateIndex, matchesFor, openEntry, secureKey, summaries, verifyPassword } from './vault';
 import { parseWebUrl, registrableDomain } from '../shared/match';
+import { ensureOffscreen } from './save';
 import type { CodeRow, PendingAuthenticator, Settings } from '../shared/protocol';
 
 const DEFAULTS: Settings = { codesNeedPassword: false, autoCopyCode: true };
@@ -132,11 +133,7 @@ export const forgetAuthenticator = () => { pending = null; };
 
 // --- Clipboard through the offscreen document ------------------------------------------------------
 
-async function offscreen() {
-  if (!(await chrome.offscreen.hasDocument())) {
-    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: [chrome.offscreen.Reason.CLIPBOARD], justification: 'Copy a 2FA code after filling a password, and clear copied secrets after 30 seconds.' });
-  }
-}
+const offscreen = ensureOffscreen;
 
 export async function copyFromBackground(text: string) {
   await offscreen();

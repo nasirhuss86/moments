@@ -113,7 +113,7 @@ After changing provider settings, reconnect that account in Settings → Connect
 
 ## Browser extension (Chrome / Edge)
 
-The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, fills, saves and generates passwords, and works as a 2FA authenticator. "Save to Moments" comes next.
+The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, fills, saves and generates passwords, and works as a 2FA authenticator, and saves images, videos, files and pages into your library.
 
 - **Build:** `npm run ext:build`. To point it at another API, set `VITE_EXT_API_BASE` first, for example `VITE_EXT_API_BASE=http://127.0.0.1:8790 npm run ext:build`. Other commands: `npm run ext:dev` rebuilds on change, and `npm run ext:zip` makes a store-ready zip without source maps.
 - **Load it:** open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick `extension/dist`.
@@ -137,6 +137,12 @@ The `extension/` folder is a Manifest V3 extension that signs in with its own re
   - **Auto-copy.** After a password fill, the login's code is copied for the next step. This is a setting, on by default.
   - **Adding one.** Choose **Scan QR code on this page**, right-click **Scan QR code for Moments authenticator**, or paste an `otpauth://` link. Moments shows the live code to confirm, then attaches it to the site's login or saves a new one. The screenshot is decoded in memory and thrown away; it's never stored or uploaded.
   - **Extra protection.** Optionally, **Require my password before showing codes** asks for your password again, which then lasts 2 minutes. With it on, one unlock no longer reveals both your password and your second factor.
+- **Save to Moments (Phase 7.3):**
+  - **Right-click.** Right-click an image, video, file link or page, choose **Save to Moments**, then pick **Library** or one of your albums. **Library, using my login on this site** fetches with your cookies for files behind a login.
+  - **Encryption.** The extension fetches the file, makes the thumbnail and preview on your computer, and encrypts and uploads it with the same code the website uses. The server only ever receives ciphertext.
+  - **Pages.** Saving a page stores a screenshot of what's visible.
+  - **Video sites.** On YouTube, Instagram, TikTok and similar sites, **Save this video with the Moments downloader** sends the cleaned link (tracking stripped, `v=`/`list=`/`t=` kept) to your downloader automation. This path is labelled honestly: the downloader sees the file while saving it.
+  - **Progress.** It shows as a badge, a notification and the popup's **Saves** tab, which can also cancel a save.
 - **Field icons on every site** need the optional "all sites" permission, which you turn on in the popup. Without it the extension only touches the current tab when you click Fill or press the shortcut (`activeTab`).
 - **Permissions:**
   - `storage` keeps the device token and the in-memory keys.
@@ -144,7 +150,8 @@ The `extension/` folder is a Manifest V3 extension that signs in with its own re
   - `idle` locks when the computer locks.
   - `scripting` and `activeTab` let it fill the current tab when you ask.
   - `offscreen` and `clipboardWrite` copy 2FA codes and clear the clipboard.
-  - `contextMenus` adds the right-click QR scan.
+  - `contextMenus` adds the right-click Save to Moments and the QR scan.
+  - `notifications` says when a save finishes or fails.
   - Host access to the Moments API origin.
   - Optional: all sites, for the field icons.
 - **Safety:**

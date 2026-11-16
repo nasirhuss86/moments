@@ -26,7 +26,24 @@ export type PopupRequest =
   | { v: 1; type: 'totp.pending' }
   | { v: 1; type: 'totp.save'; entryId: string | null; name: string }
   | { v: 1; type: 'settings.get' }
-  | { v: 1; type: 'settings.set'; codesNeedPassword?: boolean; autoCopyCode?: boolean };
+  | { v: 1; type: 'settings.set'; codesNeedPassword?: boolean; autoCopyCode?: boolean }
+  | { v: 1; type: 'saves.list' }
+  | { v: 1; type: 'saves.cancel'; id: string }
+  | { v: 1; type: 'saves.start'; target: 'page' | 'url' | 'pipeline'; url: string | null; albumId: string | null };
+
+/** A "Save to Moments" job. `path` says honestly how the file travels. */
+export interface SaveJob {
+  id: string;
+  title: string;
+  /** Album name, "Library", or for the pipeline the automation's name. */
+  albumTitle: string;
+  status: 'queued' | 'saving' | 'done' | 'error' | 'cancelled' | 'duplicate';
+  progress: number;
+  error?: string;
+  /** 'e2e' = encrypted in this browser; 'pipeline' = fetched by the Moments downloader. */
+  path: 'e2e' | 'pipeline';
+  createdAt: number;
+}
 
 export interface CodeRow { id: string; name: string; code: string; period: number; digits: number }
 export interface Settings { codesNeedPassword: boolean; autoCopyCode: boolean }
@@ -49,7 +66,7 @@ export type ExtensionState =
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[] }
   | { ok: false; error: string; state?: ExtensionState };
 
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
@@ -71,7 +88,18 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
     case 'totp.scan':
     case 'totp.pending':
     case 'settings.get':
+    case 'saves.list':
       return { v: 1, type: m.type };
+    case 'saves.start': {
+      const targets = ['page', 'url', 'pipeline'];
+      if (!targets.includes(m.target as string)) return null;
+      if (m.url !== null && (!isStr(m.url, 4096, 8) || !/^https?:\/\//.test(m.url))) return null;
+      if (m.albumId !== null && (!isStr(m.albumId, 64, 2) || !/^[A-Za-z0-9_-]+$/.test(m.albumId))) return null;
+      return { v: 1, type: 'saves.start', target: m.target as 'page', url: m.url as string | null, albumId: m.albumId as string | null };
+    }
+    case 'saves.cancel':
+      if (!isStr(m.id, 16, 8) || !/^[A-Za-z0-9_-]+$/.test(m.id)) return null;
+      return { v: 1, type: 'saves.cancel', id: m.id };
     case 'totp.unlock':
       if (!isStr(m.password, 1024, 1)) return null;
       return { v: 1, type: 'totp.unlock', password: m.password };
