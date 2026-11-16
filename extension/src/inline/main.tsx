@@ -40,7 +40,7 @@ function warnText(w: FrameWarning) {
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="sheet-surface flex min-h-screen flex-col overflow-hidden rounded-[14px] text-[13.5px]">{children}</div>;
+  return <div className="bar-glass flex min-h-screen flex-col overflow-hidden text-[13.5px]">{children}</div>;
 }
 
 function Menu() {
@@ -148,7 +148,7 @@ function SaveBar() {
         {error && <p className="px-3 pt-1 text-[12px] text-danger">{error}</p>}
         <div className="mt-auto flex items-center gap-2 p-3">
           <button type="button" disabled={busy} className="text-[12.5px] font-medium text-muted hover:text-fg" onClick={() => void decide('never')}>Never for this site</button>
-          <button type="button" disabled={busy} className="ml-auto h-9 rounded-full px-3 text-[13px] font-semibold text-fg hover:bg-fg/[0.06]" onClick={() => void decide('dismiss')}>Not now</button>
+          <button type="button" disabled={busy} className="glass ml-auto h-9 px-3.5 text-[13px] font-semibold" onClick={() => void decide('dismiss')}>Not now</button>
           <button type="button" disabled={busy} className="glass glass-primary h-9 px-4 text-[13px] font-semibold" onClick={() => void decide('unlock')}>{info.signedIn ? 'Unlock to save' : 'Sign in to save'}</button>
         </div>
       </Shell>
@@ -178,7 +178,7 @@ function SaveBar() {
       {error && <p className="px-3 pt-1 text-[12px] text-danger">{error}</p>}
       <div className="mt-auto flex items-center gap-2 p-3">
         <button type="button" disabled={busy} className="text-[12.5px] font-medium text-muted hover:text-fg" onClick={() => void decide('never')}>Never for this site</button>
-        <button type="button" disabled={busy} className="ml-auto h-9 rounded-full px-3 text-[13px] font-semibold text-fg hover:bg-fg/[0.06]" onClick={() => void decide('dismiss')}>Not now</button>
+        <button type="button" disabled={busy} className="glass ml-auto h-9 px-3.5 text-[13px] font-semibold" onClick={() => void decide('dismiss')}>Not now</button>
         <button type="button" disabled={busy} className="glass glass-primary h-9 px-4 text-[13px] font-semibold" onClick={() => void decide(info.mode)}>{info.mode === 'save' ? 'Save' : 'Update'}</button>
       </div>
     </Shell>

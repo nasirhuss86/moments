@@ -57,3 +57,21 @@ test('entryScore takes the best URL', () => {
   assert.equal(entryScore([domain('https://other.com'), { url: 'https://example.com/login', matchRule: 'exact' }], 'https://example.com/login'), 3);
   assert.equal(entryScore([], 'https://example.com/'), 0);
 });
+
+test('shared hosting missing from the public-suffix list: each customer is its own site', () => {
+  assert.equal(registrableDomain('moments-cloud.eastus.cloudapp.azure.com'), 'moments-cloud.eastus.cloudapp.azure.com');
+  assert.equal(registrableDomain('login.moments-cloud.eastus.cloudapp.azure.com'), 'moments-cloud.eastus.cloudapp.azure.com');
+  assert.equal(registrableDomain('app.happyhill-1.eastus.azurecontainerapps.io'), 'happyhill-1.eastus.azurecontainerapps.io');
+  assert.equal(registrableDomain('x.up.railway.app'), 'x.up.railway.app');
+  assert.equal(registrableDomain('abc.lambda-url.us-east-1.on.aws'), 'abc.lambda-url.us-east-1.on.aws');
+  assert.equal(registrableDomain('x.loca.lt'), 'x.loca.lt');
+  // A "whole site" login for one VM doesn't match another customer's VM, but still matches itself.
+  const saved = { url: 'https://moments-cloud.eastus.cloudapp.azure.com', matchRule: 'domain' };
+  assert.equal(matchScore(saved, 'https://attacker.eastus.cloudapp.azure.com/login'), 0);
+  assert.equal(matchScore(saved, 'https://attacker.westus.cloudapp.azure.com/login'), 0);
+  assert.ok(matchScore(saved, 'https://moments-cloud.eastus.cloudapp.azure.com/signin') > 0);
+  assert.equal(matchScore(saved, 'https://www.moments-cloud.eastus.cloudapp.azure.com/'), 1);
+  // Unaffected: the bare suffix and ordinary domains.
+  assert.equal(registrableDomain('portal.azure.com'), 'azure.com');
+  assert.equal(registrableDomain('login.example.co.uk'), 'example.co.uk');
+});

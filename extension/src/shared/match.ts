@@ -27,9 +27,38 @@ export function parseWebUrl(raw: string): URL | null {
   }
 }
 
+/**
+ * Shared-hosting suffixes missing from the public-suffix list, where unrelated customers get sibling
+ * subdomains (`*` = any one label). Without these, `you.eastus.cloudapp.azure.com` would count as the
+ * site "azure.com" and a "whole site" login would match every other customer's VM.
+ */
+const EXTRA_SUFFIXES = [
+  '*.cloudapp.azure.com', // Azure VM DNS names: <name>.<region>.cloudapp.azure.com
+  '*.azurecontainerapps.io', // <app>.<environment>.<region>.azurecontainerapps.io
+  'up.railway.app',
+  'lambda-url.*.on.aws',
+  'loca.lt',
+  'serveo.net',
+].map((s) => s.split('.'));
+
+function extraDomain(labels: string[]): string | null {
+  let best: string[] | null = null;
+  for (const suffix of EXTRA_SUFFIXES) {
+    if (labels.length <= suffix.length) continue;
+    const tail = labels.slice(-suffix.length);
+    if (!suffix.every((p, i) => p === '*' || p === tail[i])) continue;
+    const domain = labels.slice(-(suffix.length + 1));
+    if (!best || domain.length > best.length) best = domain;
+  }
+  return best ? best.join('.') : null;
+}
+
 /** Registrable domain, or the hostname itself for IPs, localhost and single-label hosts. */
 export function registrableDomain(hostname: string): string {
-  return getDomain(hostname, { allowPrivateDomains: true }) ?? hostname;
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  const extra = extraDomain(host.split('.'));
+  if (extra) return extra;
+  return getDomain(host, { allowPrivateDomains: true }) ?? host;
 }
 
 const path = (u: URL) => u.pathname.replace(/\/+$/, '') || '/';

@@ -156,6 +156,10 @@ function start() {
       .icon:hover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 0 0 2px rgba(73,56,245,.55), 0 2px 8px rgba(20,16,60,.22); transform: scale(1.06); }
       .icon svg { width: 17px; height: 12px; display: block; pointer-events: none; }
       iframe { position: fixed; border: 0; border-radius: 14px; box-shadow: 0 12px 40px rgba(20,16,60,.28), 0 0 0 1px rgba(20,16,60,.08); background: transparent; color-scheme: normal; display: none; }
+      /* Liquid glass: a frame can't blur the page behind it, so the lens is applied here, on the page side.
+         The frame's own document draws only the tint and the caustic rim. */
+      iframe.menu, iframe.save { border-radius: 22px; -webkit-backdrop-filter: blur(26px) saturate(185%); backdrop-filter: blur(26px) saturate(185%);
+        box-shadow: 0 18px 48px -12px rgba(10,8,30,.45), 0 4px 14px rgba(10,8,30,.18); }
     </style>
     <button class="icon" type="button" aria-label="Moments: fill a saved login" title="Moments">
       <svg viewBox="0 0 40 28" aria-hidden="true">

@@ -4,3 +4,20 @@
 
 html, body { margin: 0; background: transparent; overflow: hidden; }
 body { color: var(--fg); }
+
+/* Inside the glass frame: the website's liquid-glass tint and rim (the blur itself is on the frame). */
+.bar-glass {
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.68);
+  box-shadow: var(--liquid-glass-rim), inset 0 0 0 0.5px rgb(255 255 255 / 0.5);
+}
+.dark .bar-glass {
+  background: rgb(22 24 31 / 0.72);
+  box-shadow: var(--liquid-glass-rim), inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+}
+.bar-glass .input { background: rgb(255 255 255 / 0.55); }
+.dark .bar-glass .input { background: rgb(255 255 255 / 0.06); }
+
+/* Chrome paints an opaque backdrop behind a frame whose color scheme differs from the page's, which
+   would hide the glass in dark mode. Our colours come from the theme tokens, so opt out here. */
+:root, :root.dark { color-scheme: normal; }
