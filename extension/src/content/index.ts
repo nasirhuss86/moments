@@ -145,10 +145,12 @@ function start() {
     </style>
     <button class="icon" type="button" aria-label="Moments: fill a saved login" title="Moments"></button>
     <iframe class="menu" title="Moments" allow="clipboard-write"></iframe>
-    <iframe class="save" title="Moments"></iframe>`;
+    <iframe class="save" title="Moments"></iframe>
+    <iframe class="warn" title="Moments security warning"></iframe>`;
   const icon = shadow.querySelector<HTMLButtonElement>('.icon')!;
   const menu = shadow.querySelector<HTMLIFrameElement>('.menu')!;
   const saveBar = shadow.querySelector<HTMLIFrameElement>('.save')!;
+  const warnBar = shadow.querySelector<HTMLIFrameElement>('.warn')!;
   icon.style.backgroundImage = `url("${chrome.runtime.getURL('icons/icon32.png')}")`;
   const attach = () => { if (!host.isConnected) document.documentElement.appendChild(host); };
 
@@ -191,7 +193,13 @@ function start() {
     if (menu.style.display === 'block') { closeMenu(); return; }
     const kind = fieldRole(info(target)) === 'otp' ? 'otp' : roles(groupOf(target)).kind;
     const wire: FormKindWire = kind === 'none' ? 'login' : kind;
-    const r = (await chrome.runtime.sendMessage({ v: 1, type: 'menu.open', fieldId: idOf(target), formKind: wire })) as { nonce?: string; height?: number } | undefined;
+    // Where this form would send the password (only used to warn about http or another site).
+    let formOrigin: string | null = null;
+    try {
+      const action = target.form?.getAttribute('action');
+      if (action) { const u = new URL(target.form!.action, location.href); if (u.protocol === 'http:' || u.protocol === 'https:') formOrigin = u.origin; }
+    } catch { /* unparseable action: no warning */ }
+    const r = (await chrome.runtime.sendMessage({ v: 1, type: 'menu.open', fieldId: idOf(target), formKind: wire, formOrigin })) as { nonce?: string; height?: number } | undefined;
     if (!r?.nonce) return;
     menu.style.height = `${r.height ?? 200}px`;
     menu.src = `${chrome.runtime.getURL('inline.html')}#menu:${r.nonce}`;
@@ -211,6 +219,14 @@ function start() {
     attach();
     saveBar.style.cssText += `display:block; width: 360px; height: ${height}px; top: 12px; right: 12px; left: auto;`;
     saveBar.src = `${chrome.runtime.getURL('inline.html')}#save:${nonce}`;
+  }
+
+  /** Full-width warning across the top of the page (wrong site / lookalike). */
+  function showWarnBar(nonce: string, height: number) {
+    if (window !== window.top) return;
+    attach();
+    warnBar.style.cssText = `display:block; position:fixed; top:0; left:0; right:0; width:100%; height:${height}px; border:0; border-radius:0; box-shadow:0 8px 30px rgba(0,0,0,.25); z-index:2147483647;`;
+    warnBar.src = `${chrome.runtime.getURL('inline.html')}#warn:${nonce}`;
   }
 
   // --- Submit capture (once per submit) -----------------------------------------------------------
@@ -257,6 +273,8 @@ function start() {
       case 'menu.close': closeMenu(); break;
       case 'savebar.show': showSaveBar(String(msg.nonce), Number(msg.height) || 196); break;
       case 'savebar.close': saveBar.style.display = 'none'; saveBar.removeAttribute('src'); break;
+      case 'warnbar.show': showWarnBar(String(msg.nonce), Number(msg.height) || 132); break;
+      case 'warnbar.close': warnBar.style.display = 'none'; warnBar.removeAttribute('src'); break;
     }
     sendResponse({});
     return false;
@@ -264,8 +282,9 @@ function start() {
 
   // A save prompt from the previous page (the submit navigated here).
   if (window === window.top) {
-    void chrome.runtime.sendMessage({ v: 1, type: 'page.ready' }).then((r: { saveBar?: { nonce: string; height: number } } | undefined) => {
+    void chrome.runtime.sendMessage({ v: 1, type: 'page.ready' }).then((r: { saveBar?: { nonce: string; height: number }; warnBar?: { nonce: string; height: number } } | undefined) => {
       if (r?.saveBar) showSaveBar(r.saveBar.nonce, r.saveBar.height);
+      if (r?.warnBar) showWarnBar(r.warnBar.nonce, r.warnBar.height);
     }).catch(() => {});
   }
 }

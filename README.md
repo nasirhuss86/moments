@@ -113,7 +113,7 @@ After changing provider settings, reconnect that account in Settings → Connect
 
 ## Browser extension (Chrome / Edge)
 
-The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, fills, saves and generates passwords, and works as a 2FA authenticator, and saves images, videos, files and pages into your library.
+The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, fills, saves and generates passwords, and works as a 2FA authenticator, saves images, videos, files and pages into your library, and warns you about fake and lookalike sites.
 
 - **Build:** `npm run ext:build`. To point it at another API, set `VITE_EXT_API_BASE` first, for example `VITE_EXT_API_BASE=http://127.0.0.1:8790 npm run ext:build`. Other commands: `npm run ext:dev` rebuilds on change, and `npm run ext:zip` makes a store-ready zip without source maps.
 - **Load it:** open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick `extension/dist`.
@@ -143,6 +143,12 @@ The `extension/` folder is a Manifest V3 extension that signs in with its own re
   - **Pages.** Saving a page stores a screenshot of what's visible.
   - **Video sites.** On YouTube, Instagram, TikTok and similar sites, **Save this video with the Moments downloader** sends the cleaned link (tracking stripped, `v=`/`list=`/`t=` kept) to your downloader automation. This path is labelled honestly: the downloader sees the file while saving it.
   - **Progress.** It shows as a badge, a notification and the popup's **Saves** tab, which can also cancel a save.
+- **Security extras (Phase 7.4):**
+  - **Wrong-site warning.** If you submit a saved password on a site it isn't saved for, a red bar warns you ("You saved this password for example.com. This page is examp1e-login.net") with **Leave page** or **I trust this site**, which adds the site to that login after a second click. The check uses an HMAC of each saved password under a random key made at unlock. Both stay in memory only and are dropped on lock.
+  - **Lookalike warning.** As a page loads, sites imitating one you have a login for are flagged: Unicode or punycode homographs, and near-miss spellings such as `examp1e.com` or `exarnple.com`. Real subdomains of your saved sites are never flagged.
+  - **Insecure forms.** Filling into a form that sends your password over http or to another site needs "fill anyway".
+  - **Breach checks.** The save bar shows if a password appears in known breaches, and the popup's **Health** tab can check them all. Only the first 5 characters of each password's SHA-1 hash are sent to Have I Been Pwned.
+  - **Health tab.** It also lists reused, weak and old passwords, and sites that offer 2FA you haven't set up. That last one uses a bundled list of sites, never an online lookup.
 - **Field icons on every site** need the optional "all sites" permission, which you turn on in the popup. Without it the extension only touches the current tab when you click Fill or press the shortcut (`activeTab`).
 - **Permissions:**
   - `storage` keeps the device token and the in-memory keys.

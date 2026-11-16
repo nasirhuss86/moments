@@ -17,12 +17,22 @@ export function frameOf(sender: SenderLike, extensionId: string): Frame | null {
   return { tabId: sender.tab.id, frameId: sender.frameId, url, pageUrl: sender.tab.url ? parseWebUrl(sender.tab.url) : null };
 }
 
-export interface Warning { kind: 'cross-origin' | 'insecure'; frameOrigin: string; pageOrigin: string }
+export interface Warning { kind: 'cross-origin' | 'insecure' | 'form-insecure' | 'form-elsewhere'; frameOrigin: string; pageOrigin: string; formOrigin?: string }
 
-/** Cross-origin child frames and plain-http pages need an explicit "fill anyway". */
-export function warningFor(f: Frame): Warning | null {
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * Cross-origin child frames, plain-http pages, and forms that post the password over http or to
+ * another site need an explicit "fill anyway". `formOrigin` is where the form submits (null = same page).
+ */
+export function warningFor(f: Frame, formOrigin: string | null = null): Warning | null {
   const pageOrigin = f.pageUrl?.origin ?? '';
   if (f.frameId !== 0 && f.url.origin !== pageOrigin) return { kind: 'cross-origin', frameOrigin: f.url.origin, pageOrigin: pageOrigin || 'unknown' };
-  if (f.url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(f.url.hostname)) return { kind: 'insecure', frameOrigin: f.url.origin, pageOrigin };
+  if (f.url.protocol === 'http:' && !LOCAL.includes(f.url.hostname)) return { kind: 'insecure', frameOrigin: f.url.origin, pageOrigin };
+  if (formOrigin && formOrigin !== f.url.origin) {
+    const form = new URL(formOrigin);
+    if (form.protocol === 'http:' && !LOCAL.includes(form.hostname)) return { kind: 'form-insecure', frameOrigin: f.url.origin, pageOrigin, formOrigin };
+    return { kind: 'form-elsewhere', frameOrigin: f.url.origin, pageOrigin, formOrigin };
+  }
   return null;
 }

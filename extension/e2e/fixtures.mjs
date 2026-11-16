@@ -66,7 +66,7 @@ export function startFixtures(portA = 7101, portB = 7102, extra = {}, files = {}
     res.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(body ?? 'not found');
   };
-  const a = createServer(handler).listen(portA, 'localhost');
+  const a = createServer(handler).listen(portA, '127.0.0.1');
   const b = createServer(handler).listen(portB, '127.0.0.1');
   return { A: `http://localhost:${portA}`, B, close: () => { a.close(); b.close(); } };
 }

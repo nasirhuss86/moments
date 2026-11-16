@@ -29,7 +29,11 @@ export type PopupRequest =
   | { v: 1; type: 'settings.set'; codesNeedPassword?: boolean; autoCopyCode?: boolean }
   | { v: 1; type: 'saves.list' }
   | { v: 1; type: 'saves.cancel'; id: string }
-  | { v: 1; type: 'saves.start'; target: 'page' | 'url' | 'pipeline'; url: string | null; albumId: string | null };
+  | { v: 1; type: 'saves.start'; target: 'page' | 'url' | 'pipeline'; url: string | null; albumId: string | null }
+  | { v: 1; type: 'health.run'; breaches: boolean };
+
+export interface HealthItem { id: string; name: string }
+export interface HealthReport { total: number; weak: HealthItem[]; reused: HealthItem[]; old: HealthItem[]; twoFactorAvailable: HealthItem[]; breached: (HealthItem & { count: number })[] | null }
 
 /** A "Save to Moments" job. `path` says honestly how the file travels. */
 export interface SaveJob {
@@ -66,7 +70,7 @@ export type ExtensionState =
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[] }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[]; health?: HealthReport }
   | { ok: false; error: string; state?: ExtensionState };
 
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
@@ -97,6 +101,8 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
       if (m.albumId !== null && (!isStr(m.albumId, 64, 2) || !/^[A-Za-z0-9_-]+$/.test(m.albumId))) return null;
       return { v: 1, type: 'saves.start', target: m.target as 'page', url: m.url as string | null, albumId: m.albumId as string | null };
     }
+    case 'health.run':
+      return { v: 1, type: 'health.run', breaches: m.breaches === true };
     case 'saves.cancel':
       if (!isStr(m.id, 16, 8) || !/^[A-Za-z0-9_-]+$/.test(m.id)) return null;
       return { v: 1, type: 'saves.cancel', id: m.id };
@@ -152,7 +158,7 @@ const FORM_KINDS: FormKindWire[] = ['login', 'signup', 'change', 'otp'];
 
 export type ContentRequest =
   | { v: 1; type: 'page.ready' }
-  | { v: 1; type: 'menu.open'; fieldId: string; formKind: FormKindWire }
+  | { v: 1; type: 'menu.open'; fieldId: string; formKind: FormKindWire; formOrigin: string | null }
   | { v: 1; type: 'capture.submit'; username: string; password: string; formKind: FormKindWire };
 
 export type ToContent =
@@ -161,7 +167,9 @@ export type ToContent =
   | { type: 'fill.otp'; fieldId: string; code: string }
   | { type: 'menu.close' }
   | { type: 'savebar.show'; nonce: string; height: number }
-  | { type: 'savebar.close' };
+  | { type: 'savebar.close' }
+  | { type: 'warnbar.show'; nonce: string; height: number }
+  | { type: 'warnbar.close' };
 
 const FIELD_ID = /^f[0-9a-z]{1,12}$/;
 
@@ -174,7 +182,9 @@ export function parseContentRequest(raw: unknown): ContentRequest | null {
       return { v: 1, type: 'page.ready' };
     case 'menu.open':
       if (!isStr(m.fieldId, 13, 2) || !FIELD_ID.test(m.fieldId) || !FORM_KINDS.includes(m.formKind as FormKindWire)) return null;
-      return { v: 1, type: 'menu.open', fieldId: m.fieldId, formKind: m.formKind as FormKindWire };
+      // Where the form posts (only used to warn): an http(s) origin, or null for "same page".
+      if (m.formOrigin !== undefined && m.formOrigin !== null && (!isStr(m.formOrigin, 300, 8) || !/^https?:\/\/[^/?#\s]+$/.test(m.formOrigin))) return null;
+      return { v: 1, type: 'menu.open', fieldId: m.fieldId, formKind: m.formKind as FormKindWire, formOrigin: (m.formOrigin as string | null | undefined) ?? null };
     case 'capture.submit':
       if (!isStr(m.username, 256) || !isStr(m.password, 1024, 1) || !FORM_KINDS.includes(m.formKind as FormKindWire)) return null;
       return { v: 1, type: 'capture.submit', username: m.username, password: m.password, formKind: m.formKind as FormKindWire };
@@ -192,15 +202,20 @@ export type InlineRequest =
   | { v: 1; type: 'inline.generate'; nonce: string; force: boolean }
   | { v: 1; type: 'inline.close'; nonce: string }
   | { v: 1; type: 'inline.save.info'; nonce: string }
-  | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss'; name: string; matchRule: 'domain' | 'hostname' | 'exact' };
+  | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss'; name: string; matchRule: 'domain' | 'hostname' | 'exact' }
+  | { v: 1; type: 'inline.warn.info'; nonce: string }
+  | { v: 1; type: 'inline.warn.decide'; nonce: string; action: 'leave' | 'trust' | 'dismiss' };
 
-export interface FrameWarning { kind: 'cross-origin' | 'insecure'; frameOrigin: string; pageOrigin: string }
+/** A full-width warning: a saved password typed on another site, or a site imitating one you use. */
+export interface WarnInfo { kind: 'wrong-site' | 'lookalike'; site: string; savedFor: string; entryName: string | null }
+
+export interface FrameWarning { kind: 'cross-origin' | 'insecure' | 'form-insecure' | 'form-elsewhere'; frameOrigin: string; pageOrigin: string; formOrigin?: string }
 
 export type InlineMenu =
   | { locked: true }
   | { locked: false; site: string; formKind: FormKindWire; entries: EntrySummary[]; warning: FrameWarning | null };
 
-export interface SaveInfo { mode: 'save' | 'update'; site: string; origin: string; username: string; suggestedName: string }
+export interface SaveInfo { mode: 'save' | 'update'; site: string; origin: string; username: string; suggestedName: string; breaches: number | null }
 
 const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
 const ENTRY_ID = /^s_[A-Za-z0-9_-]{12,64}$/;
@@ -214,7 +229,11 @@ export function parseInlineRequest(raw: unknown): InlineRequest | null {
     case 'inline.menu':
     case 'inline.close':
     case 'inline.save.info':
+    case 'inline.warn.info':
       return { v: 1, type: m.type, nonce };
+    case 'inline.warn.decide':
+      if (m.action !== 'leave' && m.action !== 'trust' && m.action !== 'dismiss') return null;
+      return { v: 1, type: 'inline.warn.decide', nonce, action: m.action };
     case 'inline.fill':
     case 'inline.fillOtp':
       if (!isStr(m.entryId, 66) || !ENTRY_ID.test(m.entryId)) return null;

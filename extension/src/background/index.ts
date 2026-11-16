@@ -4,7 +4,8 @@
  */
 import { parseContentRequest, parseInlineRequest, parsePopupRequest, type PopupResponse } from '../shared/protocol';
 import { completeTwoFactor, entries, lock, lockIfIdle, openEntry, signIn, signOut, state, summaries, touch, unlock } from './vault';
-import { fillActiveTab, forgetPending, handleContent, handleInline, syncContentScripts, tabMatches } from './fill';
+import { fillActiveTab, forgetPending, handleContent, handleInline, handleWarning, syncContentScripts, tabMatches } from './fill';
+import { health } from './guard';
 import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
 import { albumTitle, buildMenus, cancelSave, capturePage, isPipelineSite, listJobs, onSaveProgress, sendToPipeline, startSave, titleFor } from './save';
 
@@ -42,6 +43,12 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
       case 'vault.lock': await lockAll(); break;
       case 'auth.signOut': forgetPending(); await signOut(); void syncMenus(); break;
       case 'saves.list': return { ok: true, state: await state(), saves: listJobs() };
+      case 'health.run': {
+        const st = await state();
+        if (st.status !== 'unlocked') return { ok: true, state: st };
+        await touch();
+        return { ok: true, state: st, health: await health(msg.breaches) };
+      }
       case 'saves.cancel': await cancelSave(msg.id); return { ok: true, state: await state(), saves: listJobs() };
       case 'saves.start': {
         const st = await state();
@@ -123,7 +130,8 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
       const msg = parseInlineRequest(raw);
       if (!msg || !sender.tab) return false;
       void touch();
-      void handleInline(msg, sender).then(
+      const handler = msg.type === 'inline.warn.info' || msg.type === 'inline.warn.decide' ? handleWarning(msg, sender) : handleInline(msg, sender);
+      void handler.then(
         (r) => sendResponse({ ok: true, data: r }),
         (e: Error) => sendResponse({ ok: false, error: e.message || 'Something went wrong' }),
       );

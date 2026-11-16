@@ -11,7 +11,7 @@ test('frame identity comes from Chrome’s sender, not the message', () => {
   assert.equal(f.url.origin, 'https://bank.example.com');
   assert.equal(f.tabId, 7);
   // A page that lies in its message body changes nothing: there is no origin field to lie with.
-  assert.deepEqual(parseContentRequest({ v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login', origin: 'https://bank.example.com', url: 'https://bank.example.com' }), { v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login' });
+  assert.deepEqual(parseContentRequest({ v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login', origin: 'https://bank.example.com', url: 'https://bank.example.com' }), { v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login', formOrigin: null });
   assert.deepEqual(parseContentRequest({ v: 1, type: 'capture.submit', username: 'a', password: 'b', formKind: 'login', origin: 'x' }), { v: 1, type: 'capture.submit', username: 'a', password: 'b', formKind: 'login' });
 });
 
@@ -43,4 +43,16 @@ test('in-page UI messages need a valid nonce and entry id', () => {
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.fill', nonce, entryId: 's_abcdefghijkl', force: 'yes' }).force, false, 'force must be exactly true');
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.save.decide', nonce, action: 'delete', name: 'x', matchRule: 'domain' }), null);
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.unknown', nonce }), null);
+});
+
+test('forms that post the password over http or to another site need confirmation', () => {
+  const f = frameOf(sender(), EXT);
+  assert.equal(warningFor(f, 'https://bank.example.com'), null, 'same origin');
+  assert.equal(warningFor(f, null), null, 'no action');
+  assert.equal(warningFor(f, 'http://collect.evil.example').kind, 'form-insecure');
+  const elsewhere = warningFor(f, 'https://collect.evil.example');
+  assert.equal(elsewhere.kind, 'form-elsewhere');
+  assert.equal(elsewhere.formOrigin, 'https://collect.evil.example');
+  assert.equal(parseContentRequest({ v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login', formOrigin: 'javascript:alert(1)' }), null, 'only http(s) origins');
+  assert.equal(parseContentRequest({ v: 1, type: 'menu.open', fieldId: 'f1', formKind: 'login', formOrigin: 'https://x.example/path' }), null, 'an origin, not a URL');
 });

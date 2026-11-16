@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './inline.css';
 import { AlertTriangle, KeyRound, Loader2, Lock, RefreshCw, ShieldCheck, X } from '../../../src/components/ui/icons';
 import { LogoMark } from '../../../src/components/ui/Logo';
-import type { InlineMenu, InlineRequest, SaveInfo } from '../shared/protocol';
+import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from '../shared/protocol';
 
 /**
  * The in-page menu and save bar. This page is extension-origin, framed by the content script, so
@@ -24,6 +24,19 @@ async function send<T>(msg: Body<InlineRequest>): Promise<T> {
 }
 
 const close = () => void send({ type: 'inline.close' }).catch(() => {});
+
+const WARN_TITLE: Record<FrameWarning['kind'], string> = {
+  'cross-origin': 'This form is inside another site',
+  insecure: 'This page isn’t secure (http)',
+  'form-insecure': 'This form sends your password over http',
+  'form-elsewhere': 'This form sends your login to another site',
+};
+function warnText(w: FrameWarning) {
+  if (w.kind === 'cross-origin') return <>The form comes from <b className="text-fg">{w.frameOrigin}</b>, not the page you’re on.</>;
+  if (w.kind === 'insecure') return 'Your login could be read in transit.';
+  if (w.kind === 'form-insecure') return <>It submits to <b className="text-fg">{w.formOrigin}</b> without encryption.</>;
+  return <>It submits to <b className="text-fg">{w.formOrigin}</b>, not {w.frameOrigin}.</>;
+}
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -69,8 +82,8 @@ function Menu() {
       </header>
       {data.warning && (
         <div className="m-2 rounded-[10px] bg-amber-500/12 p-2.5 text-[12.5px] text-fg">
-          <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle size={14} className="text-amber-600" />{data.warning.kind === 'cross-origin' ? 'This form is inside another site' : 'This page isn’t secure (http)'}</p>
-          <p className="mt-0.5 text-muted">{data.warning.kind === 'cross-origin' ? <>The form comes from <b className="text-fg">{data.warning.frameOrigin}</b>, not the page you’re on.</> : 'Your login could be read in transit.'}</p>
+          <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle size={14} className="text-amber-600" />{WARN_TITLE[data.warning.kind]}</p>
+          <p className="mt-0.5 text-muted">{warnText(data.warning)}</p>
           {!force && <button type="button" className="mt-1 font-semibold text-primary" onClick={() => setForce(true)}>Fill anyway on {data.warning.frameOrigin}</button>}
         </div>
       )}
@@ -124,6 +137,7 @@ function SaveBar() {
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-fg">{info.mode === 'save' ? `Save login for ${info.site}?` : `Update password for ${info.site}?`}</p>
           <p className="truncate text-[12.5px] text-muted">{info.username || 'No username'} · encrypted on this device</p>
+          {!!info.breaches && <p className="mt-0.5 flex items-center gap-1 text-[12px] font-medium text-danger"><AlertTriangle size={12} />This password appeared in {info.breaches.toLocaleString()} data breaches. Consider changing it.</p>}
         </div>
         <button type="button" aria-label="Close" className="ghost size-7 shrink-0 text-muted" onClick={() => void decide('dismiss')}><X size={15} /></button>
       </div>
@@ -147,4 +161,35 @@ function SaveBar() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{mode === 'save' ? <SaveBar /> : <Menu />}</StrictMode>);
+/** Full-width security warning: a saved password typed on the wrong site, or a lookalike of a site you use. */
+function WarnBar() {
+  const [info, setInfo] = useState<WarnInfo | null>(null);
+  const [confirmTrust, setConfirmTrust] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { void send<WarnInfo>({ type: 'inline.warn.info' }).then(setInfo, (e: Error) => setError(e.message)); }, []);
+  const decide = (action: 'leave' | 'trust' | 'dismiss') => void send({ type: 'inline.warn.decide', action }).catch((e: Error) => setError(e.message));
+  if (!info) return <div className="flex h-screen items-center bg-red-700 px-5 text-[14px] text-white">{error || 'Checking…'}</div>;
+  return (
+    <div className="flex h-screen items-center gap-4 bg-[#b42318] px-5 text-white" role="alert">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15"><AlertTriangle size={22} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[16px] font-bold">{info.kind === 'wrong-site' ? 'This might be a fake site' : 'This site looks like one you use'}</p>
+        <p className="mt-0.5 text-[13.5px] text-white/90">
+          {info.kind === 'wrong-site'
+            ? <>You saved this password for <b>{info.savedFor}</b>. This page is <b>{info.site}</b>.</>
+            : <><b>{info.site}</b> looks like <b>{info.savedFor}</b>, where you have a saved login. Check the address before you sign in.</>}
+        </p>
+        {error && <p className="text-[12px] text-white/80">{error}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {info.kind === 'wrong-site' && (confirmTrust
+          ? <button type="button" className="h-9 rounded-full px-3 text-[13px] font-semibold text-white/90 underline" onClick={() => decide('trust')}>Yes, add {info.site} to {info.entryName}</button>
+          : <button type="button" className="h-9 rounded-full px-3 text-[13px] font-semibold text-white/80 hover:text-white" onClick={() => setConfirmTrust(true)}>I trust this site</button>)}
+        {info.kind === 'lookalike' && <button type="button" className="h-9 rounded-full px-3 text-[13px] font-semibold text-white/80 hover:text-white" onClick={() => decide('dismiss')}>I understand</button>}
+        <button type="button" autoFocus className="h-10 rounded-full bg-white px-5 text-[14px] font-bold text-[#b42318]" onClick={() => decide('leave')}>Leave page</button>
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode>{mode === 'save' ? <SaveBar /> : mode === 'warn' ? <WarnBar /> : <Menu />}</StrictMode>);

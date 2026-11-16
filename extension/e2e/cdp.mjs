@@ -8,12 +8,12 @@ import { join } from 'node:path';
 
 export const CHROME = process.env.MOMENTS_E2E_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 
-export async function launch({ headless = true } = {}) {
+export async function launch({ headless = true, args: extraArgs = [] } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'moments-ext-e2e-'));
   const args = [
     '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-features=Translate',
-    ...(headless ? ['--headless=new'] : []), 'about:blank',
+    ...(headless ? ['--headless=new'] : []), ...extraArgs, 'about:blank',
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const write = proc.stdio[3];
