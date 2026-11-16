@@ -48,10 +48,37 @@ export async function launch({ headless = true } = {}) {
     /** Opens a page and returns helpers bound to its session. */
     async open(url) {
       const { targetId } = await send('Target.createTarget', { url });
+      return browser.attach(targetId);
+    },
+    /** Waits for a target matching `pred` (e.g. an extension iframe) and attaches to it. */
+    async waitForTarget(pred, label, ms = 15_000) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        const t = (await browser.targets()).find(pred);
+        if (t) return browser.attach(t.targetId);
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      throw new Error(`Timed out waiting for target: ${label}`);
+    },
+    async attach(targetId) {
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       await send('Runtime.enable', {}, sessionId);
+      await send('Page.enable', {}, sessionId).catch(() => {});
       const page = {
         targetId,
+        sessionId,
+        async navigate(url) { await send('Page.navigate', { url }, sessionId); },
+        /** A real (trusted) mouse click at viewport coordinates. */
+        async click(x, y) {
+          for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+            await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+          }
+        },
+        async press(key, code = key, keyCode = 13) {
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, text: key === 'Enter' ? String.fromCharCode(13) : undefined }, sessionId);
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+        },
+        async type(text) { await send('Input.insertText', { text }, sessionId); },
         async eval(expression) {
           const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
           if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);

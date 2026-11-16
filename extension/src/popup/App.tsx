@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, KeyRound, Loader2, Lock, LogOut, Search, ShieldCheck } from '../../../src/components/ui/icons';
+import { Copy, ExternalLink, KeyRound, Loader2, Lock, LogOut, RefreshCw, Search, ShieldCheck, UserRound as User } from '../../../src/components/ui/icons';
+import { generatePassword } from '../../../src/services/secrets';
 import { Logo } from '../../../src/components/ui/Logo';
 import type { EntrySummary, ExtensionState, PopupRequest, PopupResponse } from '../shared/protocol';
 
@@ -131,10 +132,45 @@ function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: stri
 
 function Entries({ state, entries, error }: { state: Extract<ExtensionState, { status: 'unlocked' }>; entries: EntrySummary[]; error: string }) {
   const [q, setQ] = useState('');
+  const [site, setSite] = useState('');
+  const [matches, setMatches] = useState<EntrySummary[]>([]);
+  const [note, setNote] = useState('');
+  const [allSites, setAllSites] = useState<boolean | null>(null);
+  const [generated, setGenerated] = useState('');
+
+  useEffect(() => {
+    void send({ type: 'tab.matches' }).then((r) => { if (r.ok) { setSite(r.site ?? ''); setMatches(r.matches ?? []); } });
+    void chrome.permissions.contains({ origins: ['<all_urls>'] }).then(setAllSites);
+  }, []);
+
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase();
     return query ? entries.filter((e) => e.name.toLowerCase().includes(query) || e.maskedUsername.toLowerCase().includes(query)) : entries;
   }, [entries, q]);
+
+  const flash = (text: string) => { setNote(text); setTimeout(() => setNote(''), 2200); };
+  const copy = async (text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    await send({ type: 'clipboard.clearLater' });
+    flash(`${label} copied. The clipboard is cleared in 30 seconds.`);
+  };
+  const copyField = async (entryId: string, field: 'username' | 'password') => {
+    const r = await send({ type: 'entry.reveal', entryId, field });
+    if (r.ok && typeof r.value === 'string') await copy(r.value, field === 'username' ? 'Username' : 'Password');
+    else if (!r.ok) flash(r.error);
+  };
+  const fill = async (entryId: string) => {
+    const r = await send({ type: 'tab.fill', entryId });
+    if (r.ok) window.close(); else flash(r.error);
+  };
+  const toggleAllSites = async () => {
+    // Must run in the popup (a user gesture). Chrome shows its own permission prompt.
+    const ok = allSites ? !(await chrome.permissions.remove({ origins: ['<all_urls>'] })) : await chrome.permissions.request({ origins: ['<all_urls>'] });
+    setAllSites(ok);
+    await send({ type: 'sites.sync' });
+  };
+  const generate = () => setGenerated(generatePassword({ length: 20, lowercase: true, uppercase: true, numbers: true, symbols: true }));
+
   if (!state.secureVault) {
     return (
       <Centered>
@@ -147,25 +183,55 @@ function Entries({ state, entries, error }: { state: Extract<ExtensionState, { s
       </Centered>
     );
   }
+  const Row = ({ e, onSite }: { e: EntrySummary; onSite?: boolean }) => (
+    <li className="flex items-center gap-2.5 px-3 py-2">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><KeyRound size={15} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13.5px] font-medium text-fg">{e.name || 'Untitled'}</span>
+        <span className="block truncate text-[12px] text-muted">{e.maskedUsername || e.type.replace('_', ' ')}</span>
+      </span>
+      {e.type === 'login' && (
+        <span className="flex shrink-0 items-center gap-0.5">
+          {onSite && <button type="button" className="h-7 rounded-full bg-primary px-2.5 text-[12px] font-semibold text-white" onClick={() => void fill(e.id)}>Fill</button>}
+          <IconBtn label={`Copy username for ${e.name}`} onClick={() => void copyField(e.id, 'username')}><User size={15} /></IconBtn>
+          <IconBtn label={`Copy password for ${e.name}`} onClick={() => void copyField(e.id, 'password')}><Copy size={15} /></IconBtn>
+        </span>
+      )}
+    </li>
+  );
   return (
     <div className="flex flex-1 flex-col gap-3">
+      {site && (
+        <section>
+          <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle">On {site}</h2>
+          {matches.length
+            ? <ul className="divide-y divide-line rounded-2xl border border-line">{matches.map((e) => <Row key={e.id} e={e} onSite />)}</ul>
+            : <p className="rounded-2xl border border-dashed border-line px-3 py-2.5 text-[12.5px] text-muted">No saved login for this site. Sign in normally and Moments offers to save it.</p>}
+        </section>
+      )}
       <label className="search-field flex h-10 items-center gap-2 rounded-full px-3">
         <Search size={16} className="text-muted" aria-hidden />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your vault" aria-label="Search your vault" className="min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-muted" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your vault" aria-label="Search your vault" className="min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-muted" />
       </label>
       <ErrorText error={error} />
-      <ul className="flex-1 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+      <ul className="max-h-[220px] flex-1 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
         {shown.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-muted">{entries.length ? 'No matches' : 'Your vault is empty'}</li>}
-        {shown.map((e) => (
-          <li key={e.id} className="flex items-center gap-3 px-3 py-2.5">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><KeyRound size={15} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] font-medium text-fg">{e.name || 'Untitled'}</span>
-              <span className="block truncate text-[12px] text-muted">{e.maskedUsername || e.type.replace('_', ' ')}</span>
-            </span>
-          </li>
-        ))}
+        {shown.map((e) => <Row key={e.id} e={e} />)}
       </ul>
+      <div className="rounded-2xl border border-line px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg">{generated || 'Strong password generator'}</span>
+          {generated && <IconBtn label="Copy generated password" onClick={() => void copy(generated, 'Password')}><Copy size={15} /></IconBtn>}
+          <IconBtn label="Generate a password" onClick={generate}><RefreshCw size={15} /></IconBtn>
+        </div>
+      </div>
+      {allSites !== null && (
+        <label className="flex items-start gap-2.5 text-[12.5px] text-muted">
+          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={allSites} onChange={() => void toggleAllSites()} />
+          <span><b className="font-semibold text-fg">Show Moments on every site</b><br />Adds the Moments icon to login fields and offers to save new logins. Without it, use Fill here or Ctrl+Shift+L.</span>
+        </label>
+      )}
+      {note && <p role="status" className="text-center text-[12px] font-medium text-primary">{note}</p>}
       <p className="text-center text-[11.5px] text-subtle">Locks after {state.autoLockMinutes} min without use · <a className="font-semibold text-primary" href={API_BASE} target="_blank" rel="noreferrer">Open Moments</a></p>
     </div>
   );

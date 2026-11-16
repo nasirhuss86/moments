@@ -113,7 +113,7 @@ After changing provider settings, reconnect that account in Settings → Connect
 
 ## Browser extension (Chrome / Edge)
 
-The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. Phase 7.0 covers sign-in, lock and unlock; password fill, 2FA codes and "Save to Moments" follow.
+The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, and fills, saves and generates passwords. 2FA codes and "Save to Moments" come next.
 
 - **Build:** `npm run ext:build`. To point it at another API, set `VITE_EXT_API_BASE` first, for example `VITE_EXT_API_BASE=http://127.0.0.1:8790 npm run ext:build`. Other commands: `npm run ext:dev` rebuilds on change, and `npm run ext:zip` makes a store-ready zip without source maps.
 - **Load it:** open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick `extension/dist`.
@@ -125,12 +125,26 @@ The `extension/` folder is a Manifest V3 extension that signs in with its own re
 - **Locking:** after your Secure Vault auto-lock time, when the computer locks, when the browser restarts, or from the Lock button. **Sign out** also revokes the device.
 - **Devices:** Settings → Security lists signed-in extensions, each with Revoke. "Sign out other devices" and changing your password revoke them all.
 - **What extensions can't do:** extension tokens are refused on admin pages and on account changes (password, 2FA, API keys, webhooks, devices, and anything that needs password confirmation).
-- **Permissions so far:**
+- **Passwords (Phase 7.1):**
+  - **Fill.** Click the Moments icon in a login field and pick a login, use **Fill** in the popup, or press **Ctrl+Shift+L**. Only logins saved for that site are offered. Matching uses each entry's rule: whole site (registrable domain, from the bundled public-suffix list), this host, or this page. http and https never match each other.
+  - **Refusals.** Moments won't fill into a frame from another site, or on an http page, unless you choose "fill anyway".
+  - **Save and update.** After you sign in, a bar offers to save the login or update a changed password. Updates keep the old password as an earlier version.
+  - **Generate.** On sign-up and change-password forms the menu offers a strong password. It fills both fields and offers to save straight away.
+  - **Copy.** Copied usernames and passwords are cleared from the clipboard after 30 seconds.
+- **Field icons on every site** need the optional "all sites" permission, which you turn on in the popup. Without it the extension only touches the current tab when you click Fill or press the shortcut (`activeTab`).
+- **Permissions:**
   - `storage` keeps the device token and the in-memory keys.
-  - `alarms` runs the auto-lock timer.
+  - `alarms` runs auto-lock and clipboard clearing.
   - `idle` locks when the computer locks.
-  - Host access to the Moments API origin only.
-- **Tests:** `npm run ext:test` runs the unit tests. `npm run test:api:devices` covers device sessions against a local test Worker. `npm run ext:e2e` drives the built extension in real Chrome over the DevTools protocol (`Extensions.loadUnpacked`); set `MOMENTS_API_TEST_ORIGIN` and build with the matching `VITE_EXT_API_BASE`. Set `MOMENTS_E2E_CHROME` to an Edge path to test Edge.
+  - `scripting` and `activeTab` let it fill the current tab when you ask.
+  - `offscreen` and `clipboardWrite` clear the clipboard.
+  - Host access to the Moments API origin.
+  - Optional: all sites, for the field icons.
+- **Safety:**
+  - The page never sees the entry list. The icon and menu live in a closed shadow root and an extension-origin frame.
+  - Each fill sends one username and password to one frame.
+  - The site is always taken from the browser, never from the page.
+- **Tests:** `npm run ext:test` runs the unit tests. `npm run test:api:devices` covers device sessions against a local test Worker. `npm run ext:e2e` drives the built extension in real Chrome over the DevTools protocol (`Extensions.loadUnpacked`), against local fixture sites on two origins. Build it for the test with `EXT_TEST_GRANT_ALL_SITES=1` (tests can't click Chrome's permission prompt) and the matching `VITE_EXT_API_BASE`, and set `MOMENTS_API_TEST_ORIGIN`. Set `MOMENTS_E2E_CHROME` to an Edge path to test Edge.
 
 ## Deploy
 

@@ -13,7 +13,12 @@ export type PopupRequest =
   | { v: 1; type: 'vault.unlock'; password: string }
   | { v: 1; type: 'vault.lock' }
   | { v: 1; type: 'auth.signOut' }
-  | { v: 1; type: 'entries.list' };
+  | { v: 1; type: 'entries.list' }
+  | { v: 1; type: 'tab.matches' }
+  | { v: 1; type: 'tab.fill'; entryId: string }
+  | { v: 1; type: 'entry.reveal'; entryId: string; field: 'username' | 'password' }
+  | { v: 1; type: 'clipboard.clearLater' }
+  | { v: 1; type: 'sites.sync' };
 
 export interface EntrySummary {
   id: string;
@@ -31,7 +36,7 @@ export type ExtensionState =
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[] }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string }
   | { ok: false; error: string; state?: ExtensionState };
 
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
@@ -46,7 +51,16 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
     case 'vault.lock':
     case 'auth.signOut':
     case 'entries.list':
+    case 'tab.matches':
+    case 'clipboard.clearLater':
+    case 'sites.sync':
       return { v: 1, type: m.type };
+    case 'tab.fill':
+      if (!isStr(m.entryId, 66) || !/^s_[A-Za-z0-9_-]{12,64}$/.test(m.entryId)) return null;
+      return { v: 1, type: 'tab.fill', entryId: m.entryId };
+    case 'entry.reveal':
+      if (!isStr(m.entryId, 66) || !/^s_[A-Za-z0-9_-]{12,64}$/.test(m.entryId) || (m.field !== 'username' && m.field !== 'password')) return null;
+      return { v: 1, type: 'entry.reveal', entryId: m.entryId, field: m.field };
     case 'auth.signIn':
       if (!isStr(m.username, 64, 1) || !isStr(m.password, 1024, 1) || !isStr(m.deviceName, 60)) return null;
       return { v: 1, type: 'auth.signIn', username: m.username, password: m.password, deviceName: m.deviceName };
@@ -68,4 +82,89 @@ export function maskUsername(value: string): string {
   const local = at > 0 ? value.slice(0, at) : value;
   const domain = at > 0 ? value.slice(at) : '';
   return `${local.slice(0, Math.min(2, local.length))}•••${domain}`;
+}
+
+// --- Page (content script) ⇄ background -------------------------------------------------------
+// The page's origin is NEVER taken from these payloads: the background uses `sender.origin`/`sender.url`.
+
+export type FormKindWire = 'login' | 'signup' | 'change' | 'otp';
+const FORM_KINDS: FormKindWire[] = ['login', 'signup', 'change', 'otp'];
+
+export type ContentRequest =
+  | { v: 1; type: 'page.ready' }
+  | { v: 1; type: 'menu.open'; fieldId: string; formKind: FormKindWire }
+  | { v: 1; type: 'capture.submit'; username: string; password: string; formKind: FormKindWire };
+
+export type ToContent =
+  | { type: 'fill.credentials'; fieldId: string; username: string; password: string }
+  | { type: 'fill.generated'; fieldId: string; password: string }
+  | { type: 'menu.close' }
+  | { type: 'savebar.show'; nonce: string; height: number }
+  | { type: 'savebar.close' };
+
+const FIELD_ID = /^f[0-9a-z]{1,12}$/;
+
+export function parseContentRequest(raw: unknown): ContentRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = raw as Record<string, unknown>;
+  if (m.v !== PROTOCOL_VERSION) return null;
+  switch (m.type) {
+    case 'page.ready':
+      return { v: 1, type: 'page.ready' };
+    case 'menu.open':
+      if (!isStr(m.fieldId, 13, 2) || !FIELD_ID.test(m.fieldId) || !FORM_KINDS.includes(m.formKind as FormKindWire)) return null;
+      return { v: 1, type: 'menu.open', fieldId: m.fieldId, formKind: m.formKind as FormKindWire };
+    case 'capture.submit':
+      if (!isStr(m.username, 256) || !isStr(m.password, 1024, 1) || !FORM_KINDS.includes(m.formKind as FormKindWire)) return null;
+      return { v: 1, type: 'capture.submit', username: m.username, password: m.password, formKind: m.formKind as FormKindWire };
+    default:
+      return null;
+  }
+}
+
+// --- In-page UI (extension-origin iframe) ⇄ background ----------------------------------------
+
+export type InlineRequest =
+  | { v: 1; type: 'inline.menu'; nonce: string }
+  | { v: 1; type: 'inline.fill'; nonce: string; entryId: string; force: boolean }
+  | { v: 1; type: 'inline.generate'; nonce: string; force: boolean }
+  | { v: 1; type: 'inline.close'; nonce: string }
+  | { v: 1; type: 'inline.save.info'; nonce: string }
+  | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss'; name: string; matchRule: 'domain' | 'hostname' | 'exact' };
+
+export interface FrameWarning { kind: 'cross-origin' | 'insecure'; frameOrigin: string; pageOrigin: string }
+
+export type InlineMenu =
+  | { locked: true }
+  | { locked: false; site: string; formKind: FormKindWire; entries: EntrySummary[]; warning: FrameWarning | null };
+
+export interface SaveInfo { mode: 'save' | 'update'; site: string; origin: string; username: string; suggestedName: string }
+
+const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
+const ENTRY_ID = /^s_[A-Za-z0-9_-]{12,64}$/;
+
+export function parseInlineRequest(raw: unknown): InlineRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = raw as Record<string, unknown>;
+  if (m.v !== PROTOCOL_VERSION || !isStr(m.nonce, 64, 22) || !NONCE.test(m.nonce)) return null;
+  const nonce = m.nonce;
+  switch (m.type) {
+    case 'inline.menu':
+    case 'inline.close':
+    case 'inline.save.info':
+      return { v: 1, type: m.type, nonce };
+    case 'inline.fill':
+      if (!isStr(m.entryId, 66) || !ENTRY_ID.test(m.entryId)) return null;
+      return { v: 1, type: 'inline.fill', nonce, entryId: m.entryId, force: m.force === true };
+    case 'inline.generate':
+      return { v: 1, type: 'inline.generate', nonce, force: m.force === true };
+    case 'inline.save.decide': {
+      const actions = ['save', 'update', 'never', 'dismiss'];
+      const rules = ['domain', 'hostname', 'exact'];
+      if (!actions.includes(m.action as string) || !isStr(m.name, 120) || !rules.includes(m.matchRule as string)) return null;
+      return { v: 1, type: 'inline.save.decide', nonce, action: m.action as 'save', name: m.name, matchRule: m.matchRule as 'domain' };
+    }
+    default:
+      return null;
+  }
 }

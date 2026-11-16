@@ -25,18 +25,23 @@ mkdirSync(dist, { recursive: true });
 // Manifest: the API origin is the only host the extension may reach by default.
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 manifest.host_permissions = manifest.host_permissions.map((h) => h.replace('__API_ORIGIN__', apiOrigin));
+// Tests only: grant "every site" at install, because automated tests can't click Chrome's permission prompt.
+if (process.env.EXT_TEST_GRANT_ALL_SITES === '1') manifest.host_permissions.push('<all_urls>');
 writeFileSync(join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2));
 cpSync(join(root, 'public'), dist, { recursive: true });
 
 // Background service worker (ES module).
 await build({ ...shared, build: { ...shared.build, lib: { entry: join(root, 'src/background/index.ts'), formats: ['es'], fileName: () => 'background.js' }, rollupOptions: { output: { codeSplitting: false } } } });
 
-// Popup (React + the app's Tailwind theme).
+// Content script: a classic script (MV3 content scripts can't be ES modules).
+await build({ ...shared, build: { ...shared.build, lib: { entry: join(root, 'src/content/index.ts'), formats: ['iife'], name: 'MomentsContent', fileName: () => 'content.js' }, rollupOptions: { output: { codeSplitting: false } } } });
+
+// Extension pages: popup, in-page menu/save bar (inline), offscreen helper. React + the app's Tailwind theme.
 await build({
   ...shared,
   plugins: [tailwindcss(), react()],
   base: './',
-  build: { ...shared.build, rollupOptions: { input: { popup: join(root, 'popup.html') } } },
+  build: { ...shared.build, rollupOptions: { input: { popup: join(root, 'popup.html'), inline: join(root, 'inline.html'), offscreen: join(root, 'offscreen.html') } } },
 });
 
 if (zip) {

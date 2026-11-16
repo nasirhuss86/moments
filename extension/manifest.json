@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Moments",
-  "version": "0.1.0",
-  "description": "Your Moments Secure Vault in the browser: passwords and 2FA codes, encrypted on your device.",
+  "version": "0.2.0",
+  "description": "Your Moments Secure Vault in the browser: fill and save passwords, encrypted on your device.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": {
@@ -11,7 +11,14 @@
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
   },
   "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["storage", "alarms", "idle"],
+  "permissions": ["storage", "alarms", "idle", "scripting", "activeTab", "offscreen", "clipboardWrite"],
   "host_permissions": ["__API_ORIGIN__/*"],
+  "optional_host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [
+    { "resources": ["inline.html", "assets/*", "icons/*"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }
+  ],
+  "commands": {
+    "fill-login": { "suggested_key": { "default": "Ctrl+Shift+L", "mac": "Command+Shift+L" }, "description": "Fill the saved login for this site" }
+  },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'" }
 }

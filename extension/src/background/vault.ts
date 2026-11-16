@@ -226,3 +226,26 @@ export async function entries(): Promise<IndexEntry[]> {
 }
 
 export const summaries = (list: IndexEntry[]): EntrySummary[] => list.map(({ id, name, type, maskedUsername, hasTotp }) => ({ id, name, type, maskedUsername, hasTotp }));
+
+// --- Single-entry access (fill, save, update) --------------------------------------------------
+
+export interface SecretRecord { id: string; encData: string; wrappedKey: string; revision: number }
+
+export async function isUnlocked() {
+  return Boolean(await rehydrate());
+}
+
+export async function secureKey(): Promise<CryptoKey> {
+  const k = await rehydrate();
+  if (!k?.secure) throw new Error('Moments is locked');
+  return k.secure;
+}
+
+/** Decrypts one entry for immediate use (a fill or a save). Callers must not keep the result. */
+export async function openEntry(id: string): Promise<{ record: SecretRecord; entry: SecretEntry }> {
+  const key = await secureKey();
+  const { secret } = await api<{ secret: SecretRecord }>(`/secrets/${encodeURIComponent(id)}`);
+  return { record: secret, entry: await openSecretEnvelope(secret, key) };
+}
+
+export const invalidateIndex = () => { index = null; };
