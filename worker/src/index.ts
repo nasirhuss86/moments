@@ -14,6 +14,7 @@ import { automations } from './routes/automations';
 import { secrets } from './routes/secrets';
 import { secureDocuments } from './routes/secureDocuments';
 import { cloud } from './routes/cloud';
+import { drops, publicDrops, sweepDrops } from './routes/drops';
 
 const api = new Hono<App>();
 api.use('*', requireAppHeader);
@@ -30,6 +31,8 @@ api.route('/', automations);
 api.route('/', secrets);
 api.route('/', secureDocuments);
 api.route('/', cloud);
+api.route('/', publicDrops);
+api.route('/', drops);
 
 const app = new Hono<App>();
 app.route('/api', api);
@@ -103,6 +106,7 @@ export default {
     }
     await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(t).run();
     // Keeps every account in sync: confirm new copies, re-create missing or corrupt ones.
+    await sweepDrops(env);
     ctx.waitUntil(maintenanceRound(env));
   },
 } satisfies ExportedHandler<Env>;

@@ -35,6 +35,7 @@ import { SelectionBar } from '../components/gallery/SelectionBar';
 import { PhotoPicker } from '../components/albums/PhotoPicker';
 import { AlbumCover } from '../components/albums/AlbumCover';
 import { InviteSheet, MembersSheet, PublishSheet, type Member } from '../components/albums/AlbumSheets';
+import { CollectPhotosSheet, PendingGuestUploads } from '../components/albums/CollectPhotos';
 import { CommentsList, useAlbumComments } from '../components/albums/Comments';
 import { Button, IconButton } from '../components/ui/Button';
 import { Menu, type MenuEntry } from '../components/ui/Menu';
@@ -148,7 +149,8 @@ export default function AlbumDetail() {
   const openFilePreview = useUi((s) => s.openFilePreview);
   const actions = usePhotoActions();
   const wide = useMediaQuery('(min-width: 1280px)');
-  const [dialog, setDialog] = useState<'rename' | 'cover' | 'delete' | 'add' | 'invite' | 'members' | 'publish' | 'comments' | null>(null);
+  const [dialog, setDialog] = useState<'rename' | 'cover' | 'delete' | 'add' | 'invite' | 'members' | 'publish' | 'comments' | 'collect' | null>(null);
+  const [guestRefresh, setGuestRefresh] = useState(0);
   const [showComments, setShowComments] = useState(false);
 
   const detail = useAlbumDetail(id);
@@ -199,6 +201,7 @@ export default function AlbumDetail() {
     ...(isOwner
       ? [
           { label: 'Invite people', icon: UserPlus, onSelect: () => setDialog('invite') },
+          { label: 'Collect photos', icon: Users, onSelect: () => setDialog('collect') },
           { label: 'Share link', icon: Link2, onSelect: () => openShare({ type: 'album', albumId: album.id }) },
           ...(me?.canPublish ? [{ label: 'Publish publicly', icon: Globe2, onSelect: () => setDialog('publish') }] : []),
           'separator' as const,
@@ -271,6 +274,7 @@ export default function AlbumDetail() {
         </div>
 
         <div className="mt-6 lg:mt-8">
+          {isOwner && <PendingGuestUploads album={album} refreshKey={guestRefresh} onAccepted={() => void detail.reload()} />}
           {detail.loading ? (
             <GallerySkeleton count={10} />
           ) : (
@@ -390,6 +394,7 @@ export default function AlbumDetail() {
         }}
       />
       <InviteSheet album={album} open={dialog === 'invite'} onClose={() => setDialog(null)} />
+      {isOwner && <CollectPhotosSheet album={album} open={dialog === 'collect'} onClose={() => { setDialog(null); setGuestRefresh((n) => n + 1); }} onChanged={() => setGuestRefresh((n) => n + 1)} />}
       <MembersSheet album={album} members={detail.members} open={dialog === 'members'} onClose={() => setDialog(null)} onChanged={() => void detail.reload()} onInvite={() => setDialog('invite')} />
       <PublishSheet album={album} photos={detail.photos} open={dialog === 'publish'} onClose={() => setDialog(null)} />
       <Sheet open={dialog === 'comments'} onClose={() => setDialog(null)} title="Comments" size="sm">

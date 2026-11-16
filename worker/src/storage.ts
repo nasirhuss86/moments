@@ -665,6 +665,26 @@ export async function processPurgeQueue(env: Env, limit = 30) {
   return { done, remaining: rows.results.length - done };
 }
 
+/**
+ * Moves every stored copy of guest drop uploads (which have no items row) to the purge queue and
+ * removes the uploads. `selectIds` is a SQL query returning drop_uploads ids, bound with `binds`.
+ */
+export function purgeDropUploadStatements(env: Env, selectIds: string, binds: unknown[]) {
+  return [
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope)
+       SELECT r.storage_item, r.path, a.provider, r.account_id, ?, b.size, d.id, d.owner_id, 'vault' FROM replicas r
+       JOIN drop_uploads d ON d.id = r.item_id
+       JOIN blobs b ON b.item_id = r.item_id AND b.variant = r.variant AND b.part = r.part
+       JOIN storage_accounts a ON a.id = r.account_id
+       WHERE r.item_id IN (${selectIds}) AND r.storage_item IS NOT NULL`,
+    ).bind(Date.now(), ...binds),
+    env.DB.prepare(`DELETE FROM replicas WHERE item_id IN (${selectIds})`).bind(...binds),
+    env.DB.prepare(`DELETE FROM blobs WHERE item_id IN (${selectIds})`).bind(...binds),
+    env.DB.prepare(`DELETE FROM drop_uploads WHERE id IN (${selectIds})`).bind(...binds),
+  ];
+}
+
 /** Moves every copy of these items to the purge queue. */
 export function purgeStatements(env: Env, ids: string[]) {
   const marks = ids.map(() => '?').join(',');

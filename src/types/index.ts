@@ -44,6 +44,8 @@ export interface ItemMeta {
   gps?: { lat: number; lng: number };
   location?: string;
   description?: string;
+  /** Name a guest typed on a "Collect photos" link (decrypted by the owner on accept). */
+  uploadedBy?: string;
   camera?: string;
   lens?: string;
   exposure?: string;

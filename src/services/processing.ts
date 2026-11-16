@@ -1,6 +1,6 @@
 import exifr from 'exifr';
 import type { FileKind, ItemMeta } from '../types';
-import { hmacB64, keystore } from './vault';
+import { b64u, fromB64u, hmacB64, keystore } from './vault';
 import { isHeic, isRaw, toDisplayable } from './convert';
 
 export interface Prepared {
@@ -9,6 +9,8 @@ export interface Prepared {
   thumb?: Blob;
   preview?: Blob;
   contentHash: string;
+  /** Guest uploads only: the unkeyed fingerprint digest; the owner keys it on accept. */
+  fingerprintDigest?: string;
 }
 
 const THUMB_EDGE = 720;
@@ -53,13 +55,15 @@ function dHash(source: CanvasImageSource): string {
  * otherwise the first and last 8 MB plus the size — fast and unique in practice.
  * HMAC'd with the account's hash key, so the server can't link it to content.
  */
-async function fingerprint(file: File): Promise<string> {
+async function fingerprintDigest(file: File): Promise<ArrayBuffer> {
   const span = 8 * 1024 * 1024;
   const parts: BlobPart[] = file.size <= span * 2 ? [file] : [file.slice(0, span), file.slice(file.size - span)];
   const data = await new Blob([...parts, String(file.size)]).arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return hmacB64(keystore.hashKey(), digest);
+  return crypto.subtle.digest('SHA-256', data);
 }
+
+/** Turns a guest upload's digest into the owner's keyed fingerprint (same value a direct upload gets). */
+export const keyFingerprint = (digestB64u: string) => hmacB64(keystore.hashKey(), fromB64u(digestB64u));
 
 function videoFrame(file: File): Promise<{ el: HTMLVideoElement; url: string }> {
   return new Promise((resolve, reject) => {
@@ -104,10 +108,18 @@ export function fileKind(type: string, name: string): FileKind {
 }
 
 /** Everything computed on-device before a file is encrypted and uploaded. */
-export async function prepareFile(file: File, folderPath?: string): Promise<Prepared> {
+export async function prepareFile(file: File, folderPath?: string, options: { guest?: boolean } = {}): Promise<Prepared> {
   const title = file.name.replace(/\.[^.]+$/, '');
   const base: ItemMeta = { title, fileName: file.name, mimeType: file.type || 'application/octet-stream', sourceModifiedAt: new Date(file.lastModified || Date.now()).toISOString() };
-  const contentHash = await fingerprint(file);
+  // Guests have no hash key: they send the raw digest (inside the encrypted meta) instead.
+  const digest = await fingerprintDigest(file);
+  if (options.guest) return withDigest(await describe(file, base, folderPath, ''), b64u(digest));
+  return describe(file, base, folderPath, await hmacB64(keystore.hashKey(), digest));
+}
+
+const withDigest = (prepared: Prepared, fingerprint: string): Prepared => ({ ...prepared, fingerprintDigest: fingerprint });
+
+async function describe(file: File, base: ItemMeta, folderPath: string | undefined, contentHash: string): Promise<Prepared> {
 
   if (file.type.startsWith('image/') || isRaw(file.name) || isHeic(file.name)) {
     const meta: ItemMeta = { ...base, takenAt: new Date(file.lastModified || Date.now()).toISOString() };

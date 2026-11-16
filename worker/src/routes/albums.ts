@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { body, fail, membership, newId, now, requireAuth, sha256Hex, str, type App } from '../lib';
+import { dropAlbumCleanupStatements } from './drops';
 
 export const albums = new Hono<App>();
 for (const p of ['/albums', '/albums/*', '/invites/*']) albums.use(p, requireAuth);
@@ -126,6 +127,8 @@ albums.delete('/albums/:id', async (c) => {
   if (!m || m.role !== 'owner') fail(403, 'Only the owner can delete this album');
   const db = c.env.DB;
   await db.batch([
+    // Guest uploads waiting on this album's upload links have no items row; purge their blobs first.
+    ...dropAlbumCleanupStatements(c, id),
     db.prepare(`DELETE FROM album_items WHERE album_id = ?`).bind(id),
     db.prepare(`DELETE FROM album_members WHERE album_id = ?`).bind(id),
     db.prepare(`DELETE FROM invites WHERE album_id = ?`).bind(id),

@@ -27,6 +27,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 const SecureVault = lazy(() => import('./pages/SecureVault'));
 const Auth = lazy(() => import('./pages/Auth'));
 const SharePublic = lazy(() => import('./pages/SharePublic'));
+const DropUpload = lazy(() => import('./pages/DropUpload'));
 const Invite = lazy(() => import('./pages/Invite'));
 const Landing = lazy(() => import('./pages/Landing'));
 
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
   { path: '/login', element: standalone(<Auth mode="login" />) },
   { path: '/signup', element: standalone(<Auth mode="signup" />) },
   { path: '/s/:id', element: standalone(<SharePublic />) },
+  { path: '/u/:id', element: standalone(<DropUpload />) },
   { path: '/invite/:token', element: standalone(<Invite />) },
   {
     element: <AppShell />,

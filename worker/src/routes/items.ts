@@ -3,7 +3,7 @@ import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '..
 import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, openReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
 
 export const VARIANTS = ['thumb', 'preview', 'orig'] as const;
-type Variant = (typeof VARIANTS)[number];
+export type Variant = (typeof VARIANTS)[number];
 const MAX_PART_BYTES = 20 * 1024 * 1024;
 
 interface ItemRow {
@@ -244,15 +244,19 @@ items.get('/items/:id/parts', async (c) => {
   return c.json({ parts: rows.results.map((r) => `${r.variant}:${r.part}`) });
 });
 
-/** Stores one encrypted part on every storage account at once. Idempotent, so retries resume safely. */
-items.put('/items/:id/blob/:variant/:part', async (c) => {
-  const item = await ownItem(c, c.req.param('id'));
-  const variant = c.req.param('variant') as Variant;
-  const part = Number(c.req.param('part'));
-  const parts = JSON.parse(item.parts) as Record<Variant, number>;
-  if (!VARIANTS.includes(variant) || !Number.isInteger(part) || part < 0 || part >= parts[variant]) fail(400, 'Invalid part');
-  const existing = await c.env.DB.prepare(`SELECT 1 FROM blobs WHERE item_id = ? AND variant = ? AND part = ?`).bind(item.id, variant, part).first();
-  if (existing) return c.json({ ok: true, existed: true });
+/**
+ * Stores one encrypted part on every storage account at once. Idempotent, so retries resume
+ * safely. Shared by library uploads and guest drop uploads (which have no items row yet).
+ */
+export async function storePart(
+  c: Ctx,
+  target: { id: string; ownerId: string; keyScope: 'vault' | 'secure'; parts: Record<Variant, number> },
+  variant: Variant,
+  part: number,
+) {
+  if (!VARIANTS.includes(variant) || !Number.isInteger(part) || part < 0 || part >= target.parts[variant]) fail(400, 'Invalid part');
+  const existing = await c.env.DB.prepare(`SELECT 1 FROM blobs WHERE item_id = ? AND variant = ? AND part = ?`).bind(target.id, variant, part).first();
+  if (existing) return { ok: true, existed: true };
 
   const len = Number(c.req.header('content-length') || 0);
   if (len > MAX_PART_BYTES) fail(413, 'Part too large');
@@ -263,7 +267,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
   const path = `${randomId(26)}.bin`;
   let result: Awaited<ReturnType<typeof replicate>> | undefined;
   try {
-    result = await replicate(c.env, item.owner_id, path, data);
+    result = await replicate(c.env, target.ownerId, path, data);
   } catch (e) {
     fail(503, (e as Error).message);
   }
@@ -274,7 +278,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
     if (landed.length) {
       await c.env.DB.batch(
         landed.map((x) =>
-          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now(), data.byteLength, item.id, item.owner_id, item.key_scope),
+          c.env.DB.prepare(`INSERT OR IGNORE INTO purge_queue (storage_item, path, provider, account_id, queued_at, size, item_id, owner_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(x.container, path, x.account.provider, x.account.id, now(), data.byteLength, target.id, target.ownerId, target.keyScope),
         ),
       );
     }
@@ -284,7 +288,7 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
   const first = r.copies.find((x) => x.container)!;
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT OR IGNORE INTO blobs (item_id, variant, part, storage_item, path, size, stored_at, confirmed, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(
-      item.id,
+      target.id,
       variant,
       part,
       first.container,
@@ -297,13 +301,19 @@ items.put('/items/:id/blob/:variant/:part', async (c) => {
     ...r.copies.map((x) =>
       c.env.DB.prepare(
         `INSERT OR REPLACE INTO replicas (item_id, variant, part, account_id, storage_item, path, status, confirmed, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(item.id, variant, part, x.account.id, x.container, x.container ? path : null, x.container ? 'ok' : 'pending', x.container && x.account.provider === 'r2' ? 1 : 0, t),
+      ).bind(target.id, variant, part, x.account.id, x.container, x.container ? path : null, x.container ? 'ok' : 'pending', x.container && x.account.provider === 'r2' ? 1 : 0, t),
     ),
   ]);
   // New files take a minute or two to be served; the edge cache covers the gap.
   const cache = blobCache();
-  for (const x of r.copies) if (x.container) c.executionCtx.waitUntil(cache.put(blobCacheKey(item.id, variant, part, x.account.id), cachedResponse(data, x.account.id)));
-  return c.json({ ok: true, copies: r.ok });
+  for (const x of r.copies) if (x.container) c.executionCtx.waitUntil(cache.put(blobCacheKey(target.id, variant, part, x.account.id), cachedResponse(data, x.account.id)));
+  return { ok: true, copies: r.ok };
+}
+
+items.put('/items/:id/blob/:variant/:part', async (c) => {
+  const item = await ownItem(c, c.req.param('id'));
+  return c.json(await storePart(c, { id: item.id, ownerId: item.owner_id, keyScope: item.key_scope, parts: JSON.parse(item.parts) },
+    c.req.param('variant') as Variant, Number(c.req.param('part'))));
 });
 
 items.post('/items/:id/complete', async (c) => {
