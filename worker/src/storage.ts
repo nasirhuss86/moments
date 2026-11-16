@@ -590,47 +590,44 @@ export async function relocateBatch(env: Env, limit = 4) {
       /* retried next round */
     }
   }
-  const left = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item
-     JOIN items i ON i.id = r.item_id
-     WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`,
-  ).first<{ n: number }>();
-  return { moved, remaining: left?.n ?? 0 };
+  // No separate COUNT: that query scans every replica (it can't use an index), and D1's free tier
+  // caps rows read per day. A full batch means there may be more; a short one means we're done.
+  return { moved, more: rows.results.length === limit };
 }
 
-/** Pending work counts, used to decide whether another maintenance round is needed. */
+/** Pending work counts (cheap, indexed counts only). Relocation is reported by `relocateBatch` itself. */
 export async function pendingWork(env: Env) {
-  const [purge, repair, relocate] = await Promise.all([
+  const [purge, repair] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM purge_queue`).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas WHERE status IN ('pending', 'corrupt')`).first<{ n: number }>(),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item JOIN items i ON i.id = r.item_id
-       WHERE r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`).first<{ n: number }>(),
   ]);
-  return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: relocate?.n ?? 0 };
+  return { purge: purge?.n ?? 0, repair: repair?.n ?? 0 };
 }
 
 /** Counts regular-library maintenance work for one owner, never secure-vault state. */
 export async function pendingWorkForOwner(env: Env, ownerId: string) {
-  const [purge, repair, relocate] = await Promise.all([
+  const [purge, repair] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM purge_queue WHERE owner_id = ? AND key_scope = 'vault'`).bind(ownerId).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN items i ON i.id = r.item_id WHERE i.owner_id = ? AND i.key_scope = 'vault' AND r.status IN ('pending', 'corrupt')`).bind(ownerId).first<{ n: number }>(),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM replicas r JOIN storage_items si ON si.identifier = r.storage_item JOIN items i ON i.id = r.item_id
-      WHERE i.owner_id = ? AND i.key_scope = 'vault' AND r.status = 'ok' AND (si.relocate = 1 OR si.owner_id IS NULL OR si.owner_id != i.owner_id)`).bind(ownerId).first<{ n: number }>(),
   ]);
-  return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: relocate?.n ?? 0 };
+  // Relocation is background housekeeping on the hourly cron; the app no longer waits on it.
+  return { purge: purge?.n ?? 0, repair: repair?.n ?? 0, relocate: 0 };
 }
 
 /**
- * One bounded round of background work. Runs from the cron trigger, and from
- * the app while it's open (local dev servers don't run cron at all).
+ * One bounded round of background work.
+ * - `relocate`: also move copies between containers. That scan reads every replica row, so it runs
+ *   from the hourly cron and the admin dashboard only, never from every open app tab.
+ * - `report`: also return global pending counts (cron/admin); the app's tick doesn't need them.
  */
-export async function maintenanceRound(env: Env) {
+export async function maintenanceRound(env: Env, { relocate = false, report = false }: { relocate?: boolean; report?: boolean } = {}) {
   // Deletions first: when a user empties Trash, those copies should go quickly.
   const purge = await processPurgeQueue(env, 25);
-  const relocated = await relocateBatch(env, 3);
+  const relocated = relocate ? await relocateBatch(env, 3) : { moved: 0, more: false };
   const confirmed = await verifyReplicas(env, null, 8);
   const repair = await repairReplicas(env, 3);
-  return { purged: purge.done, relocated: relocated.moved, confirmed, repaired: repair.repaired, remaining: await pendingWork(env) };
+  const remaining = report ? await pendingWork(env) : null;
+  return { purged: purge.done, relocated: relocated.moved, relocateMore: relocated.more, confirmed, repaired: repair.repaired, remaining };
 }
 
 /** Queues every chunk that this account doesn't have a copy of yet. */

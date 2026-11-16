@@ -121,6 +121,7 @@ export default {
       const hasStepUps = await env.DB.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'step_up_tokens'`).first();
       if (hasStepUps) await pruneStepUps(env).run();
     }
-    ctx.waitUntil(maintenanceRound(env));
+    // Relocation scans every replica row: once an hour (the run in the first 5 minutes), not every 5 minutes.
+    ctx.waitUntil(maintenanceRound(env, { relocate: new Date(t).getUTCMinutes() < 5 }));
   },
 } satisfies ExportedHandler<Env>;

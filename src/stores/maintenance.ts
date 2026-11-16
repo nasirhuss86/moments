@@ -35,7 +35,8 @@ export const useMaintenance = create<MaintenanceState>()((set, get) => ({
       for (let i = 0; i < 60; i++) {
         const r = await post<{ remaining: Remaining }>('/items/maintenance/tick');
         set({ remaining: r.remaining });
-        if (!r.remaining.purge && !r.remaining.relocate) break;
+        // Only deletions are worth looping for; relocation runs on the server's hourly schedule.
+        if (!r.remaining.purge) break;
         await sleep(ROUND_GAP_MS);
       }
     } catch {

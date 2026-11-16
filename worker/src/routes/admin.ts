@@ -197,7 +197,7 @@ admin.delete('/admin/accounts/:id', async (c) => {
 
 /** One step of maintenance: confirm, repair and clean up. The dashboard calls it repeatedly to show progress. */
 admin.post('/admin/maintenance', async (c) => {
-  const r = await maintenanceRound(c.env);
+  const r = await maintenanceRound(c.env, { relocate: true, report: true });
   return c.json({ ...r, failed: 0 });
 });
 
