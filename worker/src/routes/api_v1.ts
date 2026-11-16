@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, sha256Hex, str, type App, type Ctx } from '../lib';
 import { loadAccounts, providerFor, randomId, readReplica, replicate } from '../storage';
+import { emitWebhook } from '../webhooks';
 
 export const apiV1 = new Hono<App>();
 
@@ -544,8 +545,8 @@ apiV1.get('/v1/uploads/:id/parts', async (c) => {
 apiV1.post('/v1/uploads/:id/complete', async (c) => {
   const { record } = await authenticateApiKey(c, 'write');
   const itemId = c.req.param('id');
-  const item = await c.env.DB.prepare(`SELECT parts, status FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`)
-    .bind(itemId, record.user_id).first<{ parts: string; status: string }>();
+  const item = await c.env.DB.prepare(`SELECT parts, status, size FROM items WHERE id = ? AND owner_id = ? AND key_scope = 'vault' AND deleted_at IS NULL`)
+    .bind(itemId, record.user_id).first<{ parts: string; status: string; size: number }>();
   if (!item) fail(404, 'Upload not found');
   if (item.status === 'ready') return c.json({ ok: true, id: itemId });
   const expected = JSON.parse(item.parts) as { orig?: number; thumb?: number; preview?: number };
@@ -559,6 +560,7 @@ apiV1.post('/v1/uploads/:id/complete', async (c) => {
   }
   await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ? AND owner_id = ? AND key_scope = 'vault'`)
     .bind(now(), itemId, record.user_id).run();
+  emitWebhook(c, record.user_id, 'item.uploaded', { itemId, size: item!.size });
   return c.json({ ok: true, id: itemId });
 });
 
@@ -686,6 +688,7 @@ apiV1.post('/v1/upload', async (c) => {
     }
   }
 
+  emitWebhook(c, record.user_id, 'item.uploaded', { itemId, size: fileBuffer.byteLength });
   const origin = new URL(c.req.url).origin;
   const mediaUrl = `${origin}/api/v1/media/${itemId}?key=${rawKey}`;
 

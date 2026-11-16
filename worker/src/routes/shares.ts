@@ -3,6 +3,7 @@ import { body, fail, membership, now, requireAuth, safeEqual, sha256Hex, str, ty
 import { streamBlob } from './items';
 import { recordSecurityEvent } from '../security';
 import { notifyOnce, SHARE_DOWNLOAD_THROTTLE_MS, SHARE_VIEW_THROTTLE_MS, viewerIsOwner } from '../notifications';
+import { emitWebhook } from '../webhooks';
 
 interface ShareRow {
   id: string;
@@ -239,7 +240,9 @@ publicShares.post('/public/shares/:id/open', async (c) => {
 /** "Someone opened your link", at most once per share per hour; the owner opening it doesn't count. */
 async function noteView(c: Ctx, s: ShareRow) {
   if (await viewerIsOwner(c, s.owner_id)) return;
-  await notifyOnce(c.env, s.owner_id, 'share_viewed', s.id, { views: s.views + 1 }, SHARE_VIEW_THROTTLE_MS).run();
+  const noted = await notifyOnce(c.env, s.owner_id, 'share_viewed', s.id, { views: s.views + 1 }, SHARE_VIEW_THROTTLE_MS).run();
+  // Webhooks follow the same hourly throttle; Secure Vault links stay out of webhooks.
+  if (noted.meta.changes && s.key_scope === 'vault') emitWebhook(c, s.owner_id, 'share.viewed', { shareId: s.id, views: s.views + 1 });
 }
 
 /**

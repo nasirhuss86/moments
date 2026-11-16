@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { body, fail, membership, newId, now, requireAuth, sha256Hex, str, type App } from '../lib';
 import { dropAlbumCleanupStatements } from './drops';
+import { emitWebhook } from '../webhooks';
 
 export const albums = new Hono<App>();
 for (const p of ['/albums', '/albums/*', '/invites/*']) albums.use(p, requireAuth);
@@ -164,7 +165,14 @@ albums.post('/albums/:id/items', async (c) => {
         t,
       ),
     );
-  if (stmts.length) await c.env.DB.batch([...stmts, c.env.DB.prepare(`UPDATE albums SET updated_at = ? WHERE id = ?`).bind(t, id)]);
+  if (stmts.length) {
+    const kept = list.filter((i) => ok.has(i.itemId));
+    const results = await c.env.DB.batch([...stmts, c.env.DB.prepare(`UPDATE albums SET updated_at = ? WHERE id = ?`).bind(t, id)]);
+    const added = kept.filter((_, n) => results[n]?.meta.changes).map((i) => i.itemId);
+    const owner = await c.env.DB.prepare('SELECT owner_id FROM albums WHERE id = ?').bind(id).first<{ owner_id: string }>();
+    // Goes to the album owner, whoever added the photos.
+    if (added.length && owner) emitWebhook(c, owner.owner_id, 'album.item_added', { albumId: id, itemIds: added.slice(0, 100), count: added.length, addedBy: c.get('userId') });
+  }
   return c.json({ ok: true, added: stmts.length });
 });
 

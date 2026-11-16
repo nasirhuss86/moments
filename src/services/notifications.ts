@@ -11,6 +11,7 @@ export type Notification =
   | { type: 'automation_done' | 'automation_failed'; jobId: string; name: string; at: number }
   | { type: 'cookies_reauth'; id: string; kind: 'youtube' | 'google' | 'cloud'; provider?: string; at: number }
   | { type: 'security'; id: string; event: 'new_sign_in' | 'two_factor_enabled' | 'two_factor_disabled' | 'password_changed'; device: string | null; at: number }
+  | { type: 'webhook_disabled'; id: string; webhookId: string; at: number }
   | { type: 'vault_expiring'; count: number; at: number };
 
 /** Which Settings toggle controls a notification. */

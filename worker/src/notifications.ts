@@ -20,6 +20,7 @@ export const NOTIFICATION_TYPES = [
   'automation_failed',
   'cookies_reauth',
   'security',
+  'webhook_disabled',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -76,7 +77,7 @@ export async function listNotifications(env: Env, userId: string, hidden: Set<No
   const since = now() - WINDOW_MS;
   const on = (type: NotificationType) => !hidden.has(type);
   const db = env.DB;
-  const storedTypes = (['share_viewed', 'share_downloaded', 'cookies_reauth'] as const).filter(on);
+  const storedTypes = (['share_viewed', 'share_downloaded', 'cookies_reauth', 'webhook_disabled'] as const).filter(on);
 
   const [joins, adds, comments, stored, guests, jobs, cloud, security] = await Promise.all([
     on('album_activity')
@@ -152,6 +153,7 @@ export async function listNotifications(env: Env, userId: string, hidden: Set<No
     ...stored.results.flatMap((r): Note[] => {
       const data = safeJson(r.data_json);
       if (r.type === 'cookies_reauth') return [{ type: 'cookies_reauth', id: r.id, kind: r.ref_id === 'google' ? 'google' : 'youtube', at: r.at }];
+      if (r.type === 'webhook_disabled') return [{ type: 'webhook_disabled', id: r.id, webhookId: r.ref_id, at: r.at }];
       // The share was deleted since; nothing useful to link to.
       if (!r.key_scope) return [];
       return [{ type: r.type, id: r.id, shareId: r.ref_id, secure: r.key_scope === 'secure', shareKind: r.share_kind, albumId: r.album_id, views: num(data.views), at: r.at }];

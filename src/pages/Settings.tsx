@@ -165,6 +165,7 @@ const NOTIFICATION_OPTIONS: { kind: NotificationKind; label: string; detail: str
   { kind: 'automation_failed', label: 'Automation failed', detail: 'A download pipeline stopped with an error' },
   { kind: 'cookies_reauth', label: 'Reconnect needed', detail: 'Cloud accounts or saved cookies stopped working' },
   { kind: 'security', label: 'Security alerts', detail: 'New sign-ins, password and two-factor changes' },
+  { kind: 'webhook_disabled', label: 'Webhook turned off', detail: 'After 20 failed deliveries in a row' },
   { kind: 'vault_expiring', label: 'Expiring documents', detail: 'Checked on this device while the Secure Vault is unlocked' },
 ];
 

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAdmin, requireAuth, safeEqual, sha256Hex, str, type App, type Ctx } from '../lib';
 import { notifyAdmins } from '../notifications';
+import { emitWebhook } from '../webhooks';
 
 export const automations = new Hono<App>();
 
@@ -620,6 +621,7 @@ automations.get('/automations/runner/next', async (c) => {
   if (!automation || !automation.enabled || automation.key_revoked) {
     await c.env.DB.prepare(`UPDATE automation_jobs SET status = 'failed', stage = 'Failed', error = ?, updated_at = ? WHERE id = ?`)
       .bind('Automation or its upload API key is unavailable', t, job.id).run();
+    emitWebhook(c, job.owner_id, 'automation.failed', { jobId: job.id, automationId: job.automation_id, itemCount: 0 });
     return c.json({ job: null });
   }
   try {
@@ -667,6 +669,7 @@ automations.get('/automations/runner/next', async (c) => {
   } catch (error) {
     await c.env.DB.prepare(`UPDATE automation_jobs SET status = 'failed', stage = 'Failed', error = ?, updated_at = ? WHERE id = ?`)
       .bind('Could not unlock automation credentials: ' + (error as Error).message.slice(0, 1000), t, job.id).run();
+    emitWebhook(c, job.owner_id, 'automation.failed', { jobId: job.id, automationId: job.automation_id, itemCount: 0 });
     return c.json({ job: null });
   }
 });
@@ -726,5 +729,7 @@ automations.post('/automations/runner/jobs/:id/complete', async (c) => {
      WHERE id = ? AND runner_id = ? AND status = 'running'`,
   ).bind(error ? 'failed' : 'done', error ? 'Failed' : 'Complete', error ? 'failed' : 'done', error ? 'failed' : 'done', JSON.stringify(results), error, t, t, c.req.param('id'), runnerId(c)).run();
   if (!result.meta.changes) fail(409, 'This job is no longer assigned to the runner');
+  const finished = await c.env.DB.prepare('SELECT owner_id, automation_id FROM automation_jobs WHERE id = ?').bind(c.req.param('id')).first<{ owner_id: string; automation_id: string }>();
+  if (finished) emitWebhook(c, finished.owner_id, error ? 'automation.failed' : 'automation.done', { jobId: c.req.param('id'), automationId: finished.automation_id, itemCount: results.length });
   return c.json({ ok: true });
 });

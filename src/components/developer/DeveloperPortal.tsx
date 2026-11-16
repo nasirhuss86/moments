@@ -28,6 +28,8 @@ import { keystore } from '../../services/vault';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { Sheet } from '../ui/Sheet';
+import { Send } from '../ui/icons';
+import { WebhooksPanel } from './WebhooksPanel';
 import { cn } from '../../utils/format';
 
 interface DeveloperPortalProps {
@@ -39,7 +41,7 @@ export function DeveloperPortal({ onClose }: DeveloperPortalProps) {
   const photos = useLibrary((s) => s.photos);
   const toast = useUi((s) => s.toast);
 
-  const [activeTab, setActiveTab] = useState<'keys' | 'embed' | 'upload' | 'security'>('keys');
+  const [activeTab, setActiveTab] = useState<'keys' | 'webhooks' | 'embed' | 'upload' | 'security'>('keys');
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(true);
   
@@ -233,6 +235,18 @@ export function DeveloperPortal({ onClose }: DeveloperPortalProps) {
 
         <button
           type="button"
+          onClick={() => setActiveTab('webhooks')}
+          className={cn(
+            'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap',
+            activeTab === 'webhooks' ? 'bg-surface shadow-sm text-fg font-bold' : 'text-muted hover:text-fg'
+          )}
+        >
+          <Send size={16} />
+          Webhooks
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('embed')}
           className={cn(
             'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap',
@@ -364,6 +378,8 @@ export function DeveloperPortal({ onClose }: DeveloperPortalProps) {
           )}
         </div>
       )}
+
+      {activeTab === 'webhooks' && <WebhooksPanel />}
 
       {/* ---------------- Tab 2: Embed & Stream Generator ---------------- */}
       {activeTab === 'embed' && (

@@ -24,6 +24,8 @@ export interface Env {
   MS_CLIENT_SECRET?: string;
   /** Tests only: loopback http origin of a mock provider server. Ignored for any non-loopback value. */
   CLOUD_PROVIDER_TEST_ORIGIN?: string;
+  /** Tests only: a loopback http origin (e.g. a local webhook receiver) exempt from the webhook URL rules. Ignored for any non-loopback value. */
+  WEBHOOK_TEST_ORIGIN?: string;
 }
 
 export interface Vars {

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { body, fail, hmacHex, membership, newId, now, requireAuth, safeEqual, sha256Hex, str, type App, type Ctx } from '../lib';
 import { purgeDropUploadStatements } from '../storage';
 import { storePart, streamBlob, VARIANTS, type Variant } from './items';
+import { emitWebhook } from '../webhooks';
 
 /**
  * Guest upload links ("Collect photos"). See migrations/0017_guest_drops.sql for the model.
@@ -332,6 +333,11 @@ publicDrops.post('/public/drops/:id/uploads/:uploadId/complete', async (c) => {
     .bind(u.id).first<{ n: number; orig: number }>();
   if ((have?.n ?? 0) < expected) fail(409, `Missing parts (${have?.n ?? 0}/${expected})`);
   if ((have?.orig ?? 0) > u.size + 28 * parts.orig) fail(400, 'Uploaded data is larger than the declared file');
-  await c.env.DB.prepare(`UPDATE drop_uploads SET status = 'pending' WHERE id = ? AND status = 'uploading'`).bind(u.id).run();
+  const moved = await c.env.DB.prepare(`UPDATE drop_uploads SET status = 'pending' WHERE id = ? AND status = 'uploading'`).bind(u.id).run();
+  if (moved.meta.changes) {
+    const d = await c.env.DB.prepare(`SELECT d.album_id, (SELECT COUNT(*) FROM drop_uploads x WHERE x.drop_id = d.id AND x.status = 'pending') AS pending FROM drops d WHERE d.id = ?`)
+      .bind(u.drop_id).first<{ album_id: string; pending: number }>();
+    if (d) emitWebhook(c, u.owner_id, 'drop.upload_received', { dropId: u.drop_id, albumId: d.album_id, uploadId: u.id, pending: d.pending });
+  }
   return c.json({ ok: true });
 });

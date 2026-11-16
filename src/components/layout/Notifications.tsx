@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Bell, CheckCircle2, CloudCog, Download, Eye, FileText, ImagePlus, ShieldAlert, type AppIcon } from '../ui/icons';
+import { AlertTriangle, Bell, CheckCircle2, CloudCog, Download, Eye, FileText, ImagePlus, ShieldAlert, Link2 as Webhook, type AppIcon } from '../ui/icons';
 import { useLibrary } from '../../stores/library';
 import { useNotificationList, useNotifications } from '../../stores/notifications';
 import { describeDevice, type Notification } from '../../services/notifications';
@@ -46,6 +46,7 @@ function useDescribe() {
         const text = n.event === 'new_sign_in' ? `New sign-in from ${describeDevice(n.device)}` : n.event === 'password_changed' ? 'Your password was changed' : n.event === 'two_factor_enabled' ? 'Two-factor authentication was turned on' : 'Two-factor authentication was turned off';
         return { icon: ShieldAlert, tone: 'warn', text: <>{text}. Not you? Change your password in Settings.</>, to: '/settings' };
       }
+      case 'webhook_disabled': return { icon: Webhook, tone: 'warn', text: 'A webhook was turned off after 20 failed deliveries in a row. Check its URL in Settings → Developer.', to: '/settings' };
       case 'vault_expiring': return { icon: FileText, tone: 'warn', text: <>{n.count === 1 ? '1 document' : `${n.count} documents`} in your Secure Vault expire within 30 days</>, to: '/vault' };
     }
   };

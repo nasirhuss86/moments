@@ -24,7 +24,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   notifications: { muted: [] },
 };
 
-export const NOTIFICATION_KINDS: NotificationKind[] = ['album_activity', 'share_viewed', 'share_downloaded', 'guest_upload', 'automation_done', 'automation_failed', 'cookies_reauth', 'security', 'vault_expiring'];
+export const NOTIFICATION_KINDS: NotificationKind[] = ['album_activity', 'share_viewed', 'share_downloaded', 'guest_upload', 'automation_done', 'automation_failed', 'cookies_reauth', 'security', 'webhook_disabled', 'vault_expiring'];
 
 const THEMES: ThemePref[] = ['light', 'dark', 'system'];
 const LAYOUTS: GalleryLayout[] = ['mosaic', 'timeline', 'studio'];

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { body, fail, newId, now, requireAuth, str, type App, type Ctx } from '../lib';
 import { maintenanceRound, markReplica, pendingWorkForOwner, processPurgeQueue, purgeStatements, randomId, openReplica, repairReplicas, replicate, verifyReplicas } from '../storage';
+import { emitWebhook } from '../webhooks';
 
 export const VARIANTS = ['thumb', 'preview', 'orig'] as const;
 export type Variant = (typeof VARIANTS)[number];
@@ -324,6 +325,8 @@ items.post('/items/:id/complete', async (c) => {
   if ((have?.n ?? 0) < expected) fail(409, `Missing parts (${have?.n ?? 0}/${expected})`);
   const updatedAt = now();
   await c.env.DB.prepare(`UPDATE items SET status = 'ready', updated_at = ? WHERE id = ?`).bind(updatedAt, item.id).run();
+  // Secure Vault documents never reach webhooks.
+  if (item.key_scope === 'vault' && item.status !== 'ready') emitWebhook(c, item.owner_id, 'item.uploaded', { itemId: item.id, size: item.size });
   return c.json({ ok: true, updatedAt });
 });
 
@@ -347,6 +350,7 @@ items.patch('/items/:id', async (c) => {
       item.id,
     )
     .run();
+  if (b.deleted === true && !item.deleted_at) emitWebhook(c, item.owner_id, 'item.deleted', { itemIds: [item.id], count: 1, permanent: false });
   return c.json({ ok: true });
 });
 
@@ -361,7 +365,8 @@ items.post('/items/batch', async (c) => {
     await c.env.DB.prepare(`UPDATE items SET favorite = ?, updated_at = ? WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${marks})`).bind(b.favorite ? 1 : 0, t, c.get('userId'), ...ids).run();
   }
   if (b.deleted !== undefined) {
-    await c.env.DB.prepare(`UPDATE items SET deleted_at = ?, updated_at = ? WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${marks})`).bind(b.deleted ? t : null, t, c.get('userId'), ...ids).run();
+    const r = await c.env.DB.prepare(`UPDATE items SET deleted_at = ?, updated_at = ? WHERE owner_id = ? AND key_scope = 'vault' AND id IN (${marks})${b.deleted ? ' AND deleted_at IS NULL' : ''} RETURNING id`).bind(b.deleted ? t : null, t, c.get('userId'), ...ids).all<{ id: string }>();
+    if (b.deleted && r.results.length) emitWebhook(c, c.get('userId'), 'item.deleted', { itemIds: r.results.slice(0, 100).map((x) => x.id), count: r.results.length, permanent: false });
   }
   return c.json({ ok: true });
 });
@@ -375,5 +380,6 @@ items.post('/items/purge', async (c) => {
     .bind(c.get('userId'), ...list)
     .all<{ id: string }>();
   await purgeItems(c, rows.results.map((r) => r.id));
+  if (rows.results.length) emitWebhook(c, c.get('userId'), 'item.deleted', { itemIds: rows.results.slice(0, 100).map((r) => r.id), count: rows.results.length, permanent: true });
   return c.json({ ok: true, purged: rows.results.length });
 });

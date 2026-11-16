@@ -32,6 +32,7 @@ export type NotificationKind =
   | 'automation_failed'
   | 'cookies_reauth'
   | 'security'
+  | 'webhook_disabled'
   | 'vault_expiring';
 
 export interface Parts {
