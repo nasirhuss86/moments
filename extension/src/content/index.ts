@@ -84,7 +84,7 @@ function start() {
 
   const interesting = (el: HTMLInputElement) => {
     const r = fieldRole(info(el));
-    return r === 'username' || r === 'current-password' || r === 'new-password';
+    return r === 'username' || r === 'current-password' || r === 'new-password' || r === 'otp';
   };
 
   // --- Filling (React/Vue-compatible) -------------------------------------------------------------
@@ -119,6 +119,16 @@ function start() {
     const targets = g.newOnes.length ? g.newOnes : g.passwords.filter((p) => p !== g.current || g.passwords.length === 1);
     targets.forEach((el) => setValue(el, password));
     return g.username?.value ?? '';
+  }
+
+  /** One code field, or split boxes (one digit each) in DOM order starting at the first box. */
+  function fillOtp(fieldId: string, code: string) {
+    const anchor = byId.get(fieldId)?.deref();
+    if (!anchor || !/^\d{6,8}$/.test(code)) return;
+    if (anchor.maxLength !== 1) { setValue(anchor, code); return; }
+    const boxes = groupOf(anchor).filter((el) => el.maxLength === 1 && fieldRole(info(el)) === 'otp');
+    boxes.slice(0, code.length).forEach((el, i) => setValue(el, code[i]));
+    boxes[Math.min(code.length, boxes.length) - 1]?.focus();
   }
 
   // --- Icon + menu (closed shadow roots, extension-origin iframe) ---------------------------------
@@ -179,7 +189,7 @@ function start() {
   icon.addEventListener('click', async (e) => {
     if (!e.isTrusted || !target) return; // the page can't script a "click" that opens the menu
     if (menu.style.display === 'block') { closeMenu(); return; }
-    const kind = roles(groupOf(target)).kind;
+    const kind = fieldRole(info(target)) === 'otp' ? 'otp' : roles(groupOf(target)).kind;
     const wire: FormKindWire = kind === 'none' ? 'login' : kind;
     const r = (await chrome.runtime.sendMessage({ v: 1, type: 'menu.open', fieldId: idOf(target), formKind: wire })) as { nonce?: string; height?: number } | undefined;
     if (!r?.nonce) return;
@@ -242,6 +252,7 @@ function start() {
     if (sender.id !== chrome.runtime.id || sender.tab) return false; // only the service worker
     switch (msg?.type) {
       case 'fill.credentials': fillCredentials(String(msg.fieldId), String(msg.username ?? ''), String(msg.password ?? '')); break;
+      case 'fill.otp': fillOtp(String(msg.fieldId), String(msg.code ?? '')); break;
       case 'fill.generated': sendResponse({ username: fillGenerated(String(msg.fieldId), String(msg.password ?? '')) }); return false;
       case 'menu.close': closeMenu(); break;
       case 'savebar.show': showSaveBar(String(msg.nonce), Number(msg.height) || 196); break;

@@ -18,7 +18,20 @@ export type PopupRequest =
   | { v: 1; type: 'tab.fill'; entryId: string }
   | { v: 1; type: 'entry.reveal'; entryId: string; field: 'username' | 'password' }
   | { v: 1; type: 'clipboard.clearLater' }
-  | { v: 1; type: 'sites.sync' };
+  | { v: 1; type: 'sites.sync' }
+  | { v: 1; type: 'totp.codes' }
+  | { v: 1; type: 'totp.unlock'; password: string }
+  | { v: 1; type: 'totp.scan' }
+  | { v: 1; type: 'totp.paste'; uri: string }
+  | { v: 1; type: 'totp.pending' }
+  | { v: 1; type: 'totp.save'; entryId: string | null; name: string }
+  | { v: 1; type: 'settings.get' }
+  | { v: 1; type: 'settings.set'; codesNeedPassword?: boolean; autoCopyCode?: boolean };
+
+export interface CodeRow { id: string; name: string; code: string; period: number; digits: number }
+export interface Settings { codesNeedPassword: boolean; autoCopyCode: boolean }
+/** A scanned/pasted authenticator waiting for the user's confirmation. The URI holds the secret; only extension pages see it. */
+export interface PendingAuthenticator { uri: string; issuer: string; account: string; site: string; candidates: EntrySummary[] }
 
 export interface EntrySummary {
   id: string;
@@ -36,7 +49,7 @@ export type ExtensionState =
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings }
   | { ok: false; error: string; state?: ExtensionState };
 
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
@@ -54,7 +67,26 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
     case 'tab.matches':
     case 'clipboard.clearLater':
     case 'sites.sync':
+    case 'totp.codes':
+    case 'totp.scan':
+    case 'totp.pending':
+    case 'settings.get':
       return { v: 1, type: m.type };
+    case 'totp.unlock':
+      if (!isStr(m.password, 1024, 1)) return null;
+      return { v: 1, type: 'totp.unlock', password: m.password };
+    case 'totp.paste':
+      if (!isStr(m.uri, 2048, 10) || !m.uri.startsWith('otpauth://')) return null;
+      return { v: 1, type: 'totp.paste', uri: m.uri };
+    case 'totp.save':
+      if ((m.entryId !== null && (!isStr(m.entryId, 66) || !/^s_[A-Za-z0-9_-]{12,64}$/.test(m.entryId))) || !isStr(m.name, 120)) return null;
+      return { v: 1, type: 'totp.save', entryId: m.entryId as string | null, name: m.name };
+    case 'settings.set': {
+      const out: { v: 1; type: 'settings.set'; codesNeedPassword?: boolean; autoCopyCode?: boolean } = { v: 1, type: 'settings.set' };
+      if (typeof m.codesNeedPassword === 'boolean') out.codesNeedPassword = m.codesNeedPassword;
+      if (typeof m.autoCopyCode === 'boolean') out.autoCopyCode = m.autoCopyCode;
+      return out;
+    }
     case 'tab.fill':
       if (!isStr(m.entryId, 66) || !/^s_[A-Za-z0-9_-]{12,64}$/.test(m.entryId)) return null;
       return { v: 1, type: 'tab.fill', entryId: m.entryId };
@@ -98,6 +130,7 @@ export type ContentRequest =
 export type ToContent =
   | { type: 'fill.credentials'; fieldId: string; username: string; password: string }
   | { type: 'fill.generated'; fieldId: string; password: string }
+  | { type: 'fill.otp'; fieldId: string; code: string }
   | { type: 'menu.close' }
   | { type: 'savebar.show'; nonce: string; height: number }
   | { type: 'savebar.close' };
@@ -127,6 +160,7 @@ export function parseContentRequest(raw: unknown): ContentRequest | null {
 export type InlineRequest =
   | { v: 1; type: 'inline.menu'; nonce: string }
   | { v: 1; type: 'inline.fill'; nonce: string; entryId: string; force: boolean }
+  | { v: 1; type: 'inline.fillOtp'; nonce: string; entryId: string; force: boolean }
   | { v: 1; type: 'inline.generate'; nonce: string; force: boolean }
   | { v: 1; type: 'inline.close'; nonce: string }
   | { v: 1; type: 'inline.save.info'; nonce: string }
@@ -154,8 +188,9 @@ export function parseInlineRequest(raw: unknown): InlineRequest | null {
     case 'inline.save.info':
       return { v: 1, type: m.type, nonce };
     case 'inline.fill':
+    case 'inline.fillOtp':
       if (!isStr(m.entryId, 66) || !ENTRY_ID.test(m.entryId)) return null;
-      return { v: 1, type: 'inline.fill', nonce, entryId: m.entryId, force: m.force === true };
+      return { v: 1, type: m.type, nonce, entryId: m.entryId, force: m.force === true };
     case 'inline.generate':
       return { v: 1, type: 'inline.generate', nonce, force: m.force === true };
     case 'inline.save.decide': {

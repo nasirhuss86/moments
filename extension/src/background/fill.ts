@@ -14,8 +14,9 @@
 import { b64u, randomBytes } from '../../../src/services/vault';
 import { createSecretEnvelope, generatePassword, updateSecretCiphertext, type SecretEntry } from '../../../src/services/secrets';
 import { api } from './api';
-import { entries, invalidateIndex, isUnlocked, openEntry, secureKey, summaries, type IndexEntry } from './vault';
-import { entryScore, parseWebUrl, registrableDomain } from '../shared/match';
+import { invalidateIndex, isUnlocked, matchesFor, openEntry, secureKey, summaries, type IndexEntry } from './vault';
+import { codeFor, codesAllowed, copyFromBackground, getSettings } from './totp';
+import { parseWebUrl, registrableDomain } from '../shared/match';
 import type { ContentRequest, FormKindWire, InlineMenu, InlineRequest, SaveInfo, ToContent } from '../shared/protocol';
 import { frameOf as sharedFrameOf, warningFor, type Frame } from '../shared/frames';
 
@@ -29,16 +30,6 @@ const menus = new Map<string, MenuSession>();
 const captures = new Map<number, Capture>(); // by tab
 const nonce = () => b64u(randomBytes(24));
 const frameOf = (sender: chrome.runtime.MessageSender) => sharedFrameOf(sender, chrome.runtime.id);
-
-async function matchesFor(url: URL): Promise<IndexEntry[]> {
-  const list = await entries();
-  return list
-    .filter((e) => e.type === 'login')
-    .map((e) => ({ e, s: entryScore(e.urls, url) }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.e.name.localeCompare(b.e.name))
-    .map((x) => x.e);
-}
 
 const send = (tabId: number, frameId: number, msg: ToContent) => chrome.tabs.sendMessage(tabId, msg, { frameId });
 
@@ -64,7 +55,10 @@ export async function handleContent(msg: ContentRequest, sender: chrome.runtime.
       const n = nonce();
       menus.set(n, { ...f, nonce: n, fieldId: msg.fieldId, formKind: msg.formKind, expires: Date.now() + MENU_TTL });
       let rows = 1;
-      if (await isUnlocked()) rows = Math.max(1, Math.min(5, (await matchesFor(f.url).catch(() => [])).length));
+      if (await isUnlocked()) {
+        const list = await matchesFor(f.url).catch(() => []);
+        rows = Math.max(1, Math.min(5, (msg.formKind === 'otp' ? list.filter((e) => e.hasTotp) : list).length));
+      }
       const generate = msg.formKind === 'signup' || msg.formKind === 'change' ? 52 : 0;
       const warn = warningFor(f) ? 64 : 0;
       return { nonce: n, height: Math.min(380, 52 + rows * 54 + generate + warn + 8) };
@@ -113,7 +107,7 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
     case 'inline.menu': {
       const m = menuFor(msg, sender);
       if (!(await isUnlocked())) return { locked: true } satisfies InlineMenu;
-      const list = await matchesFor(m.url);
+      const list = (await matchesFor(m.url)).filter((e) => m.formKind !== 'otp' || e.hasTotp);
       return { locked: false, site: registrableDomain(m.url.hostname), formKind: m.formKind, entries: summaries(list), warning: warningFor(m) } satisfies InlineMenu;
     }
     case 'inline.fill': {
@@ -125,6 +119,24 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
       if (entry.type !== 'login') throw new Error('Not a login');
       menus.delete(m.nonce);
       await send(m.tabId, m.frameId, { type: 'fill.credentials', fieldId: m.fieldId, username: entry.usernames[0] ?? '', password: entry.password });
+      await send(m.tabId, m.frameId, { type: 'menu.close' }).catch(() => {});
+      // Ready for the 2FA step: copy this login's current code (setting, on by default).
+      if (entry.totpSecret && (await getSettings()).autoCopyCode && (await codesAllowed())) {
+        const code = await codeFor(index.id).catch(() => null);
+        if (code) await copyFromBackground(code).catch(() => {});
+      }
+      return { ok: true };
+    }
+    case 'inline.fillOtp': {
+      const m = menuFor(msg, sender);
+      if (warningFor(m) && !msg.force) throw new Error('Confirm filling into this frame first.');
+      if (!(await codesAllowed())) throw new Error('Open Moments and confirm your password to use codes.');
+      const index = (await matchesFor(m.url)).find((e) => e.id === msg.entryId && e.hasTotp);
+      if (!index) throw new Error('No code saved for this site.');
+      const code = await codeFor(index.id);
+      if (!code) throw new Error('No code saved for this login.');
+      menus.delete(m.nonce);
+      await send(m.tabId, m.frameId, { type: 'fill.otp', fieldId: m.fieldId, code });
       await send(m.tabId, m.frameId, { type: 'menu.close' }).catch(() => {});
       return { ok: true };
     }
@@ -215,18 +227,6 @@ export async function fillActiveTab(entryId?: string) {
   if (entry.type !== 'login') throw new Error('Not a login');
   // The content script re-checks nothing about identity; Chrome delivers this to frame 0 of that tab only.
   await send(tab.id, 0, { type: 'fill.credentials', fieldId: 'auto', username: entry.usernames[0] ?? '', password: entry.password });
-}
-
-// --- Clipboard clearing (offscreen document) -------------------------------------------------------
-
-export async function scheduleClipboardClear() {
-  await chrome.alarms.create('clipboard-clear', { delayInMinutes: 0.5 });
-}
-
-export async function clearClipboard() {
-  const has = await chrome.offscreen.hasDocument();
-  if (!has) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: [chrome.offscreen.Reason.CLIPBOARD], justification: 'Clear a copied password from the clipboard after 30 seconds.' });
-  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'clipboard.clear' });
 }
 
 // --- "Show Moments on every site" (optional <all_urls>) ---------------------------------------------

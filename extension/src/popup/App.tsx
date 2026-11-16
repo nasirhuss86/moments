@@ -2,19 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Copy, ExternalLink, KeyRound, Loader2, Lock, LogOut, RefreshCw, Search, ShieldCheck, UserRound as User } from '../../../src/components/ui/icons';
 import { generatePassword } from '../../../src/services/secrets';
 import { Logo } from '../../../src/components/ui/Logo';
-import type { EntrySummary, ExtensionState, PopupRequest, PopupResponse } from '../shared/protocol';
+import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
+import { IconBtn, send } from './rpc';
+import { AddAuthenticator, Codes } from './Codes';
 
 const API_BASE: string = import.meta.env.VITE_EXT_API_BASE;
 
 type Body<T> = T extends unknown ? Omit<T, 'v'> : never;
-async function send(msg: Body<PopupRequest>): Promise<PopupResponse> {
-  try {
-    const r = (await chrome.runtime.sendMessage({ v: 1, ...msg })) as PopupResponse | undefined;
-    return r ?? { ok: false, error: 'The extension isn’t responding. Close and reopen it.' };
-  } catch {
-    return { ok: false, error: 'The extension isn’t responding. Close and reopen it.' };
-  }
-}
 
 function defaultDeviceName() {
   const ua = navigator.userAgent;
@@ -61,14 +55,28 @@ export function App() {
           : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
           : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => void run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
-          : <Entries state={state} entries={entries} error={error} />}
+          : <Unlocked state={state} entries={entries} error={error} />}
       </main>
     </div>
   );
 }
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className="ghost size-9 text-muted hover:text-fg">{children}</button>;
+/** Unlocked view: Passwords and 2FA codes, plus confirming an authenticator scanned from the right-click menu. */
+function Unlocked({ state, entries, error }: { state: Extract<ExtensionState, { status: 'unlocked' }>; entries: EntrySummary[]; error: string }) {
+  const [tab, setTab] = useState<'passwords' | 'codes'>(location.hash === '#authenticator' ? 'codes' : 'passwords');
+  const [pending, setPending] = useState<PendingAuthenticator | null>(null);
+  useEffect(() => { void send({ type: 'totp.pending' }).then((r) => { if (r.ok && r.pending) { setPending(r.pending); setTab('codes'); } }); }, []);
+  if (pending) return <AddAuthenticator pending={pending} onDone={() => { setPending(null); setTab('codes'); }} />;
+  return (
+    <div className="flex flex-1 flex-col gap-3">
+      <div className="flex gap-1 rounded-2xl bg-fg/[0.05] p-1" role="tablist">
+        {(['passwords', 'codes'] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`h-8 flex-1 rounded-xl text-[13px] font-semibold ${tab === t ? 'bg-surface text-fg shadow-sm' : 'text-muted'}`}>{t === 'passwords' ? 'Passwords' : '2FA codes'}</button>
+        ))}
+      </div>
+      {tab === 'passwords' ? <Entries state={state} entries={entries} error={error} /> : <Codes onPending={setPending} />}
+    </div>
+  );
 }
 
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex flex-1 items-center justify-center">{children}</div>;

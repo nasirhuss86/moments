@@ -1,16 +1,23 @@
 /**
- * Offscreen document (reason CLIPBOARD): clears the clipboard 30 s after the popup copied a username
- * or password. Without the clipboardRead permission it can't check what's there, so it always clears
- * (the brief asked to compare first; see the 7.1 report). It never holds the copied value.
+ * Offscreen document (reason CLIPBOARD). Writes a 2FA code to the clipboard after a password fill,
+ * and clears the clipboard 30 s after a copy. Without the clipboardRead permission it can't check
+ * what's there first, so clearing is unconditional (see the 7.1 report). It never keeps a value.
  */
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (sender.id !== chrome.runtime.id || msg?.target !== 'offscreen' || msg.type !== 'clipboard.clear') return;
+function copyText(text: string) {
   const onCopy = (e: ClipboardEvent) => {
-    e.clipboardData?.setData('text/plain', '');
+    e.clipboardData?.setData('text/plain', text);
     e.preventDefault();
   };
   document.addEventListener('copy', onCopy, { once: true });
   document.execCommand('copy');
   document.removeEventListener('copy', onCopy);
-  setTimeout(() => window.close(), 100);
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.id !== chrome.runtime.id || msg?.target !== 'offscreen') return;
+  if (msg.type === 'clipboard.write' && typeof msg.text === 'string' && msg.text.length <= 64) copyText(msg.text);
+  if (msg.type === 'clipboard.clear') {
+    copyText('');
+    setTimeout(() => window.close(), 100);
+  }
 });

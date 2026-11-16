@@ -4,7 +4,8 @@
  */
 import { parseContentRequest, parseInlineRequest, parsePopupRequest, type PopupResponse } from '../shared/protocol';
 import { completeTwoFactor, entries, lock, lockIfIdle, openEntry, signIn, signOut, state, summaries, touch, unlock } from './vault';
-import { clearClipboard, fillActiveTab, forgetPending, handleContent, handleInline, scheduleClipboardClear, syncContentScripts, tabMatches } from './fill';
+import { fillActiveTab, forgetPending, handleContent, handleInline, syncContentScripts, tabMatches } from './fill';
+import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
 
 const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
 
@@ -20,6 +21,7 @@ function fromExtensionPage(sender: chrome.runtime.MessageSender) {
 
 async function lockAll() {
   forgetPending();
+  forgetAuthenticator();
   await lock();
 }
 
@@ -35,14 +37,28 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
       case 'vault.lock': await lockAll(); break;
       case 'auth.signOut': forgetPending(); await signOut(); break;
       case 'sites.sync': await syncContentScripts(); break;
-      case 'clipboard.clearLater': await scheduleClipboardClear(); break;
+      case 'clipboard.clearLater': await chrome.alarms.create('clipboard-clear', { delayInMinutes: 0.5 }); break;
+      case 'settings.get': return { ok: true, state: await state(), settings: await getSettings() };
+      case 'settings.set': return { ok: true, state: await state(), settings: await setSettings({ codesNeedPassword: msg.codesNeedPassword, autoCopyCode: msg.autoCopyCode }) };
       case 'entries.list':
       case 'tab.matches':
       case 'tab.fill':
-      case 'entry.reveal': {
+      case 'entry.reveal':
+      case 'totp.codes':
+      case 'totp.unlock':
+      case 'totp.scan':
+      case 'totp.paste':
+      case 'totp.pending':
+      case 'totp.save': {
         const s = await state();
         if (s.status !== 'unlocked') return { ok: true, state: s };
         await touch();
+        if (msg.type === 'totp.unlock') { await unlockCodes(msg.password); return { ok: true, state: s, codes: await codes() }; }
+        if (msg.type === 'totp.codes') return (await codesAllowed()) ? { ok: true, state: s, codes: await codes() } : { ok: true, state: s, codesLocked: true };
+        if (msg.type === 'totp.scan') return { ok: true, state: s, pending: await scanVisibleTab() };
+        if (msg.type === 'totp.paste') return { ok: true, state: s, pending: await pasteAuthenticator(msg.uri) };
+        if (msg.type === 'totp.pending') return { ok: true, state: s, pending: await pendingAuthenticator() };
+        if (msg.type === 'totp.save') { await savePending(msg.entryId, msg.name); return { ok: true, state: s }; }
         if (msg.type === 'entries.list') return { ok: true, state: s, entries: summaries(await entries()) };
         if (msg.type === 'tab.matches') {
           const { site, matches } = await tabMatches();
@@ -87,6 +103,21 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
   if (!msg || !sender.tab) return false;
   void handleContent(msg, sender).then(sendResponse, () => sendResponse({}));
   return true;
+});
+
+// Right-click "Scan QR code": capture the visible tab (the click grants activeTab), then confirm in the popup.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'moments-scan-qr', title: 'Scan QR code for Moments authenticator', contexts: ['image', 'page'] });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== 'moments-scan-qr') return;
+  void (async () => {
+    if ((await state()).status === 'unlocked') {
+      await scanVisibleTab(tab?.windowId).catch(() => {});
+    }
+    // Opens the popup where the user confirms (or unlocks first). Falls back to a small window.
+    await chrome.action.openPopup().catch(() => chrome.windows.create({ url: chrome.runtime.getURL('popup.html#authenticator'), type: 'popup', width: 380, height: 600 }));
+  })();
 });
 
 // Keyboard shortcut: fill the best match on this site (a user gesture, so activeTab applies).

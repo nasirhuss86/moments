@@ -11,6 +11,7 @@ import { b64u, derivePasswordKeys, fromB64u, importAes, importHmac, unwrapRaw } 
 import { openSecretEnvelope, type SecretEntry } from '../../../src/services/secrets';
 import { api, ApiError, setDeviceToken } from './api';
 import { maskUsername, type EntrySummary, type ExtensionState } from '../shared/protocol';
+import { entryScore } from '../shared/match';
 
 export interface Device {
   token: string;
@@ -249,3 +250,22 @@ export async function openEntry(id: string): Promise<{ record: SecretRecord; ent
 }
 
 export const invalidateIndex = () => { index = null; };
+
+/** Logins saved for a page URL, best match first (see shared/match.ts for the rules). */
+export async function matchesFor(url: URL): Promise<IndexEntry[]> {
+  const list = await entries();
+  return list
+    .filter((e) => e.type === 'login')
+    .map((e) => ({ e, s: entryScore(e.urls, url) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.e.name.localeCompare(b.e.name))
+    .map((x) => x.e);
+}
+
+/** Re-checks the account password (used by "require my password before showing codes"). */
+export async function verifyPassword(password: string) {
+  const device = await getDevice();
+  if (!device) throw new Error('Sign in first.');
+  const { authKey } = await deriveFor(device.username, password);
+  await api('/me/verify-password', { body: { authKey } });
+}

@@ -75,14 +75,14 @@ function Menu() {
         </div>
       )}
       <ul className={blocked ? 'pointer-events-none opacity-40' : ''}>
-        {data.entries.length === 0 && <li className="px-3 py-3 text-muted">No saved logins for {data.site}.</li>}
+        {data.entries.length === 0 && <li className="px-3 py-3 text-muted">{data.formKind === 'otp' ? `No 2FA codes saved for ${data.site}.` : `No saved logins for ${data.site}.`}</li>}
         {data.entries.map((e) => (
           <li key={e.id}>
-            <button type="button" disabled={busy || blocked} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-fg/[0.05]" onClick={() => void act({ type: 'inline.fill', entryId: e.id, force })}>
+            <button type="button" disabled={busy || blocked} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-fg/[0.05]" onClick={() => void act({ type: data.formKind === 'otp' ? 'inline.fillOtp' : 'inline.fill', entryId: e.id, force })}>
               <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-primary-soft text-primary"><KeyRound size={14} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium text-fg">{e.name}</span>
-                <span className="block truncate text-[12px] text-muted">{e.maskedUsername || 'No username'}</span>
+                <span className="block truncate text-[12px] text-muted">{data.formKind === 'otp' ? 'Fill 2FA code' : e.maskedUsername || 'No username'}</span>
               </span>
             </button>
           </li>

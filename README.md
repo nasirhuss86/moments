@@ -113,7 +113,7 @@ After changing provider settings, reconnect that account in Settings → Connect
 
 ## Browser extension (Chrome / Edge)
 
-The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, and fills, saves and generates passwords. 2FA codes and "Save to Moments" come next.
+The `extension/` folder is a Manifest V3 extension that signs in with its own revocable **device session** and keeps your keys in the browser's memory. It signs in, locks and unlocks, fills, saves and generates passwords, and works as a 2FA authenticator. "Save to Moments" comes next.
 
 - **Build:** `npm run ext:build`. To point it at another API, set `VITE_EXT_API_BASE` first, for example `VITE_EXT_API_BASE=http://127.0.0.1:8790 npm run ext:build`. Other commands: `npm run ext:dev` rebuilds on change, and `npm run ext:zip` makes a store-ready zip without source maps.
 - **Load it:** open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick `extension/dist`.
@@ -131,13 +131,20 @@ The `extension/` folder is a Manifest V3 extension that signs in with its own re
   - **Save and update.** After you sign in, a bar offers to save the login or update a changed password. Updates keep the old password as an earlier version.
   - **Generate.** On sign-up and change-password forms the menu offers a strong password. It fills both fields and offers to save straight away.
   - **Copy.** Copied usernames and passwords are cleared from the clipboard after 30 seconds.
+- **2FA codes (Phase 7.2):**
+  - **In the popup.** The **2FA codes** tab shows live codes for logins with an authenticator secret, with copy.
+  - **On websites.** In a 2FA field (one box or six separate boxes) the Moments icon offers the code.
+  - **Auto-copy.** After a password fill, the login's code is copied for the next step. This is a setting, on by default.
+  - **Adding one.** Choose **Scan QR code on this page**, right-click **Scan QR code for Moments authenticator**, or paste an `otpauth://` link. Moments shows the live code to confirm, then attaches it to the site's login or saves a new one. The screenshot is decoded in memory and thrown away; it's never stored or uploaded.
+  - **Extra protection.** Optionally, **Require my password before showing codes** asks for your password again, which then lasts 2 minutes. With it on, one unlock no longer reveals both your password and your second factor.
 - **Field icons on every site** need the optional "all sites" permission, which you turn on in the popup. Without it the extension only touches the current tab when you click Fill or press the shortcut (`activeTab`).
 - **Permissions:**
   - `storage` keeps the device token and the in-memory keys.
   - `alarms` runs auto-lock and clipboard clearing.
   - `idle` locks when the computer locks.
   - `scripting` and `activeTab` let it fill the current tab when you ask.
-  - `offscreen` and `clipboardWrite` clear the clipboard.
+  - `offscreen` and `clipboardWrite` copy 2FA codes and clear the clipboard.
+  - `contextMenus` adds the right-click QR scan.
   - Host access to the Moments API origin.
   - Optional: all sites, for the field icons.
 - **Safety:**
