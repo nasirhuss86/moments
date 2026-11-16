@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, ExternalLink, KeyRound, Loader2, Lock, LogOut, RefreshCw, Search, ShieldCheck, UserRound as User } from '../../../src/components/ui/icons';
+import { Copy, ExternalLink, Fingerprint, KeyRound, Loader2, Lock, LogOut, RefreshCw, Search, ShieldCheck, UserRound as User } from '../../../src/components/ui/icons';
 import { generatePassword } from '../../../src/services/secrets';
 import { Logo } from '../../../src/components/ui/Logo';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
@@ -135,8 +135,52 @@ function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: stri
       <input className="input" type="password" autoFocus autoComplete="current-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
       <ErrorText error={error} />
       <Primary busy={busy} disabled={!password}>Unlock</Primary>
+      <BiometricUnlockButton />
       <button type="button" className="text-[13px] font-medium text-muted hover:text-fg" onClick={onSignOut}>Sign out of this browser</button>
     </form>
+  );
+}
+
+/** Opens the small fingerprint/face window (the system dialog would close this popup). */
+const openBiometricWindow = (mode: 'setup' | 'unlock') => {
+  void chrome.windows.create({ url: chrome.runtime.getURL(`unlock.html?mode=${mode}`), type: 'popup', width: 400, height: 460, focused: true });
+  window.close();
+};
+
+/** Platform authenticator present (Windows Hello / Touch ID)? PRF support itself is checked at setup. */
+function usePlatformAuthenticator() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    void (typeof PublicKeyCredential !== 'undefined' ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : Promise.resolve(false)).then(setAvailable, () => setAvailable(false));
+  }, []);
+  return available;
+}
+
+function BiometricUnlockButton() {
+  const available = usePlatformAuthenticator();
+  const [enrolled, setEnrolled] = useState(false);
+  useEffect(() => { void send({ type: 'prf.status' }).then((r) => setEnrolled(Boolean(r.ok && r.prf?.enrolled))); }, []);
+  if (!available || !enrolled) return null;
+  return (
+    <button type="button" className="flex h-10 items-center justify-center gap-2 rounded-full border border-line text-[13.5px] font-semibold text-fg hover:bg-fg/[0.05]" onClick={() => openBiometricWindow('unlock')}>
+      <Fingerprint size={16} /> Unlock with fingerprint or face
+    </button>
+  );
+}
+
+function BiometricSetting() {
+  const available = usePlatformAuthenticator();
+  const [enrolled, setEnrolled] = useState<boolean | null>(null);
+  useEffect(() => { void send({ type: 'prf.status' }).then((r) => setEnrolled(Boolean(r.ok && r.prf?.enrolled))); }, []);
+  if (!available || enrolled === null) return null;
+  return (
+    <div className="flex items-start gap-2.5 text-[12.5px] text-muted">
+      <Fingerprint size={16} className="mt-0.5 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1"><b className="font-semibold text-fg">Fingerprint or face unlock</b><br />{enrolled ? 'On for this browser. Your password still works.' : 'Use Windows Hello or Touch ID instead of your password.'}</span>
+      {enrolled
+        ? <button type="button" className="shrink-0 font-semibold text-danger" onClick={() => void send({ type: 'prf.remove' }).then(() => setEnrolled(false))}>Turn off</button>
+        : <button type="button" className="shrink-0 font-semibold text-primary" onClick={() => openBiometricWindow('setup')}>Set up</button>}
+    </div>
   );
 }
 
@@ -235,6 +279,7 @@ function Entries({ state, entries, error }: { state: Extract<ExtensionState, { s
           <IconBtn label="Generate a password" onClick={generate}><RefreshCw size={15} /></IconBtn>
         </div>
       </div>
+      <BiometricSetting />
       {allSites !== null && (
         <label className="flex items-start gap-2.5 text-[12.5px] text-muted">
           <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={allSites} onChange={() => void toggleAllSites()} />

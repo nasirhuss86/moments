@@ -12,6 +12,7 @@ import { openSecretEnvelope, type SecretEntry } from '../../../src/services/secr
 import { api, ApiError, setDeviceToken } from './api';
 import { maskUsername, type EntrySummary, type ExtensionState } from '../shared/protocol';
 import { entryScore } from '../shared/match';
+import { unwrapWithPrf, wrapWithPrf } from '../shared/prf';
 
 export interface Device {
   token: string;
@@ -151,6 +152,7 @@ export async function lock() {
 async function forgetDevice() {
   await lock();
   await setDevice(null);
+  await chrome.storage.local.remove('prf'); // fingerprint unlock is tied to this device session
 }
 
 export async function signOut() {
@@ -287,4 +289,69 @@ export async function rawKeysForOffscreen(): Promise<{ vault: string; hash: stri
   const s = stored as StoredKeys | undefined;
   if (!device || !s || s.userId !== device.userId) throw new Error('Moments is locked');
   return { vault: s.vault, hash: s.hash, token: device.token };
+}
+
+// --- Fingerprint/face unlock (WebAuthn PRF, Phase 7.5) -----------------------------------------
+// The blob holds the raw keys wrapped with a PRF-derived key. It is tied to this device session:
+// signing out, revoking the device, or a password change (which revokes every device) makes it useless,
+// and it is deleted the next time it's tried.
+
+interface PrfBlob { credentialId: string; salt: string; wrapped: string; deviceId: string; userId: string; createdAt: number }
+
+async function prfBlob(): Promise<PrfBlob | null> {
+  const { prf } = await chrome.storage.local.get('prf');
+  return (prf as PrfBlob | undefined) ?? null;
+}
+
+export async function prfStatus() {
+  const device = await getDevice();
+  const blob = await prfBlob();
+  const valid = Boolean(device && blob && blob.deviceId === device.deviceId);
+  return { enrolled: valid, credentialId: valid ? blob!.credentialId : null, salt: valid ? blob!.salt : null, username: device?.username ?? null };
+}
+
+export async function enrollPrf(credentialId: string, salt: string, output: string) {
+  const device = await getDevice();
+  const { keys: stored } = await chrome.storage.session.get('keys');
+  const s = stored as StoredKeys | undefined;
+  if (!device || !s || s.userId !== device.userId) throw new Error('Unlock Moments first.');
+  const prfOut = fromB64u(output);
+  try {
+    const wrapped = await wrapWithPrf(prfOut, { vault: s.vault, hash: s.hash, secure: s.secure });
+    const blob: PrfBlob = { credentialId, salt, wrapped, deviceId: device.deviceId, userId: device.userId, createdAt: Date.now() };
+    await chrome.storage.local.set({ prf: blob });
+  } finally { prfOut.fill(0); }
+}
+
+export async function removePrf() {
+  await chrome.storage.local.remove('prf');
+}
+
+export async function unlockWithPrf(output: string) {
+  const device = await getDevice();
+  const blob = await prfBlob();
+  if (!device || !blob) throw new Error('Fingerprint unlock isn’t set up. Use your password.');
+  if (blob.deviceId !== device.deviceId || blob.userId !== device.userId) { await removePrf(); throw new Error('Fingerprint unlock was reset. Use your password.'); }
+  // Biometrics unlock keys; they don't sign you in. The device token must still be valid.
+  setDeviceToken(device.token);
+  try {
+    await api('/me');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) { await forgetDevice(); throw new Error('This browser was signed out. Sign in again.'); }
+    throw e;
+  }
+  const prfOut = fromB64u(output);
+  let raw: { vault: string; hash: string; secure: string | null };
+  try {
+    raw = await unwrapWithPrf(prfOut, blob.wrapped);
+  } catch {
+    throw new Error('That didn’t unlock Moments. Use your password.');
+  } finally { prfOut.fill(0); }
+  keys = {
+    vault: await importAes(fromB64u(raw.vault), false),
+    hash: await importHmac(fromB64u(raw.hash)),
+    secure: raw.secure ? await importAes(fromB64u(raw.secure), false) : null,
+  };
+  await chrome.storage.session.set({ keys: { userId: device.userId, ...raw } satisfies StoredKeys, lastActivity: Date.now() });
+  index = null;
 }

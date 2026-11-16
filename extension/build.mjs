@@ -41,7 +41,7 @@ await build({
   ...shared,
   plugins: [tailwindcss(), react()],
   base: './',
-  build: { ...shared.build, rollupOptions: { input: { popup: join(root, 'popup.html'), inline: join(root, 'inline.html'), offscreen: join(root, 'offscreen.html') } } },
+  build: { ...shared.build, rollupOptions: { input: { popup: join(root, 'popup.html'), inline: join(root, 'inline.html'), offscreen: join(root, 'offscreen.html'), unlock: join(root, 'unlock.html') } } },
 });
 
 if (zip) {

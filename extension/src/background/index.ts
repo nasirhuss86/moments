@@ -3,7 +3,7 @@
  * menu (inline iframe) and the content script, and locks on idle, on system lock and on browser restart.
  */
 import { parseContentRequest, parseInlineRequest, parsePopupRequest, type PopupResponse } from '../shared/protocol';
-import { completeTwoFactor, entries, lock, lockIfIdle, openEntry, signIn, signOut, state, summaries, touch, unlock } from './vault';
+import { completeTwoFactor, enrollPrf, entries, lock, lockIfIdle, openEntry, prfStatus, removePrf, signIn, signOut, state, summaries, touch, unlock, unlockWithPrf } from './vault';
 import { fillActiveTab, forgetPending, handleContent, handleInline, handleWarning, syncContentScripts, tabMatches } from './fill';
 import { health } from './guard';
 import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
@@ -43,6 +43,14 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
       case 'vault.lock': await lockAll(); break;
       case 'auth.signOut': forgetPending(); await signOut(); void syncMenus(); break;
       case 'saves.list': return { ok: true, state: await state(), saves: listJobs() };
+      case 'prf.status': return { ok: true, state: await state(), prf: await prfStatus() };
+      case 'prf.unlock': await unlockWithPrf(msg.output); void syncMenus(); break;
+      case 'prf.remove': await removePrf(); return { ok: true, state: await state(), prf: await prfStatus() };
+      case 'prf.enroll': {
+        if ((await state()).status !== 'unlocked') throw new Error('Unlock Moments first.');
+        await enrollPrf(msg.credentialId, msg.salt, msg.output);
+        return { ok: true, state: await state(), prf: await prfStatus() };
+      }
       case 'health.run': {
         const st = await state();
         if (st.status !== 'unlocked') return { ok: true, state: st };

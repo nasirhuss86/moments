@@ -24,7 +24,7 @@
     "ext:zip": "node extension/build.mjs --zip",
     "ext:typecheck": "tsc -p extension",
     "ext:test": "node --test \"extension/test/**/*.test.mjs\"",
-    "ext:e2e": "node extension/e2e/foundation.e2e.mjs && node extension/e2e/passwords.e2e.mjs && node extension/e2e/totp.e2e.mjs && node extension/e2e/save.e2e.mjs && node extension/e2e/security.e2e.mjs",
+    "ext:e2e": "node extension/e2e/foundation.e2e.mjs && node extension/e2e/passwords.e2e.mjs && node extension/e2e/totp.e2e.mjs && node extension/e2e/save.e2e.mjs && node extension/e2e/security.e2e.mjs && node extension/e2e/prf.e2e.mjs",
     "preview": "vite preview",
     "sync:notebook": "node scripts/sync-notebook.mjs",
     "landing:gif": "node scripts/landing-gif.mjs",

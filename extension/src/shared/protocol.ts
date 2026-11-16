@@ -30,7 +30,14 @@ export type PopupRequest =
   | { v: 1; type: 'saves.list' }
   | { v: 1; type: 'saves.cancel'; id: string }
   | { v: 1; type: 'saves.start'; target: 'page' | 'url' | 'pipeline'; url: string | null; albumId: string | null }
-  | { v: 1; type: 'health.run'; breaches: boolean };
+  | { v: 1; type: 'health.run'; breaches: boolean }
+  | { v: 1; type: 'prf.status' }
+  | { v: 1; type: 'prf.enroll'; credentialId: string; salt: string; output: string }
+  | { v: 1; type: 'prf.unlock'; output: string }
+  | { v: 1; type: 'prf.remove' };
+
+/** Fingerprint/face unlock state. `credentialId` and `salt` are not secret (the authenticator guards the PRF). */
+export interface PrfStatus { enrolled: boolean; credentialId: string | null; salt: string | null; username: string | null }
 
 export interface HealthItem { id: string; name: string }
 export interface HealthReport { total: number; weak: HealthItem[]; reused: HealthItem[]; old: HealthItem[]; twoFactorAvailable: HealthItem[]; breached: (HealthItem & { count: number })[] | null }
@@ -70,9 +77,10 @@ export type ExtensionState =
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[]; health?: HealthReport }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[]; health?: HealthReport; prf?: PrfStatus }
   | { ok: false; error: string; state?: ExtensionState };
 
+const B64U = /^[A-Za-z0-9_-]+$/;
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && v.length >= min && v.length <= max;
 
 /** Runtime validation of an incoming popup request. Returns null for anything malformed. */
@@ -101,6 +109,15 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
       if (m.albumId !== null && (!isStr(m.albumId, 64, 2) || !/^[A-Za-z0-9_-]+$/.test(m.albumId))) return null;
       return { v: 1, type: 'saves.start', target: m.target as 'page', url: m.url as string | null, albumId: m.albumId as string | null };
     }
+    case 'prf.status':
+    case 'prf.remove':
+      return { v: 1, type: m.type };
+    case 'prf.unlock':
+      if (!isStr(m.output, 128, 43) || !B64U.test(m.output)) return null;
+      return { v: 1, type: 'prf.unlock', output: m.output };
+    case 'prf.enroll':
+      if (!isStr(m.credentialId, 1400, 8) || !B64U.test(m.credentialId) || !isStr(m.salt, 64, 43) || !B64U.test(m.salt) || !isStr(m.output, 128, 43) || !B64U.test(m.output)) return null;
+      return { v: 1, type: 'prf.enroll', credentialId: m.credentialId, salt: m.salt, output: m.output };
     case 'health.run':
       return { v: 1, type: 'health.run', breaches: m.breaches === true };
     case 'saves.cancel':
