@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, CheckCircle2, Clock3, Copy, Download, FileAudio, FileVideo,
   Globe, KeyRound, LoaderCircle, LockKeyhole, Magnet, Play, Plus, RefreshCw,
@@ -611,6 +611,13 @@ export default function Automations() {
   const [loadError, setLoadError] = useState('');
   const [builder, setBuilder] = useState<'new' | string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Opened from the command palette ("New automation").
+  useEffect(() => {
+    if (params.get('new') !== '1') return;
+    setBuilder('new');
+    setParams((p) => { p.delete('new'); return p; }, { replace: true });
+  }, [params, setParams]);
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async (quiet = false) => {

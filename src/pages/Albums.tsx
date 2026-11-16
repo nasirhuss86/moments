@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookImage, LogOut, MoreHorizontal, Pencil, Plus, Trash2, Users } from '../components/ui/icons';
 import { useLibrary } from '../stores/library';
 import { useUi } from '../stores/ui';
@@ -21,6 +21,13 @@ export default function Albums() {
   const createAlbum = useLibrary((s) => s.createAlbum);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Opened from the command palette ("New album").
+  useEffect(() => {
+    if (params.get('new') !== '1') return;
+    setCreating(true);
+    setParams((p) => { p.delete('new'); return p; }, { replace: true });
+  }, [params, setParams]);
   const mine = albums.filter((a) => a.role === 'owner');
   const shared = albums.filter((a) => a.role !== 'owner');
 

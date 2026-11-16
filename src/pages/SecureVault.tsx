@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { KeyRound, Loader2, LockKeyhole } from '../components/ui/icons';
 import { get } from '../services/api';
 import { unlockOrCreateSecureVault, useSecureVault } from '../services/secureVault';
@@ -16,7 +17,10 @@ export default function SecureVault() {
   const account = useSession((s) => s.account);
   const unlocked = useSecureVault((s) => s.unlocked);
   const lock = useSecureVault((s) => s.lock);
+  const [params] = useSearchParams();
   const [active, setActive] = useState<Tab>('Passwords');
+  const wantsPasswords = Boolean(params.get('entry') || params.get('new'));
+  useEffect(() => { if (wantsPasswords) setActive('Passwords'); }, [wantsPasswords]);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);

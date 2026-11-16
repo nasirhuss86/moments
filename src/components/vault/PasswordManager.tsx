@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Activity, AlertTriangle, ChevronDown, CreditCard, FileText, Fingerprint, KeyRound, Loader2, LockKeyhole, Plus, Search, Shield, Star, Trash2, UserRound, Wifi } from '../ui/icons';
 import type { AppIcon } from '../ui/icons';
 import { Button } from '../ui/Button';
@@ -128,6 +129,19 @@ export function PasswordManager({ activeTab }: { activeTab: SecureVaultTab }) {
       : sort === 'used' ? (lastUsed[b.record.id] ?? 0) - (lastUsed[a.record.id] ?? 0)
         : b.record.updatedAt - a.record.updatedAt);
   }, [rows, query, typeFilter, folderFilter, favoriteOnly, sort, lastUsed]);
+
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (activeTab !== 'Passwords' || loading || !key) return;
+    const wanted = params.get('entry');
+    const isNew = params.get('new') === 'password';
+    if (!wanted && !isNew) return;
+    if (isNew) setEditor({ record: null, entry: createEmptySecret() });
+    const row = wanted ? rows.find((r) => r.record.id === wanted) : null;
+    if (row) selectRow(row);
+    setParams((p) => { p.delete('entry'); p.delete('new'); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, loading, key, activeTab, rows]);
 
   const refresh = () => setReload((value) => value + 1);
   const selectRow = (row: DecryptedSecret) => { setSelected(row); setLastUsed((value) => ({ ...value, [row.record.id]: Date.now() })); };
