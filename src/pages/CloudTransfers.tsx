@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, ChevronRight, CloudCog, Download, File, FileArchive, Folder, HardDrive, LockKeyhole, RefreshCw, ShieldCheck, Upload, X } from '../components/ui/icons';
+import { AlertTriangle, Check, CheckCircle2, ChevronRight, Download, File, FileArchive, Folder, HardDrive, LockKeyhole, RefreshCw, ShieldCheck, Upload, X } from '../components/ui/icons';
 import type { Album, LibraryFile, Photo } from '../types';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -16,6 +16,20 @@ import { keystore, b64u, randomBytes } from '../services/vault';
 import { createApiKeyVaultEnvelope } from '../services/developer';
 import { duplicateSignature } from '../../worker/src/cloud/transfer-policy.mjs';
 import { cn, formatBytes } from '../utils/format';
+import { Select, type SelectOption } from '../components/ui/Select';
+import { PROVIDER_LOGOS } from '../components/ui/BrandLogos';
+import type { AppIcon } from '../components/ui/icons';
+
+type FileType = 'all' | 'photos' | 'videos' | 'documents';
+const FILE_TYPES: SelectOption<FileType>[] = [
+  { value: 'all', label: 'All files' }, { value: 'photos', label: 'Photos' }, { value: 'videos', label: 'Videos' }, { value: 'documents', label: 'Documents' },
+];
+const CONFLICTS: SelectOption<'rename' | 'skip' | 'overwrite'>[] = [
+  { value: 'rename', label: 'Rename copy' }, { value: 'skip', label: 'Skip' }, { value: 'overwrite', label: 'Overwrite' },
+];
+const EXPORT_MODES: SelectOption<'server' | 'browser'>[] = [
+  { value: 'server', label: 'Background transfer' }, { value: 'browser', label: 'This browser' },
+];
 
 type Provider = 'google' | 'dropbox' | 'onedrive';
 type Direction = 'import' | 'export';
@@ -75,7 +89,7 @@ export default function CloudTransfers() {
   const files = useLibrary((s) => s.files);
   const albums = useLibrary((s) => s.albums);
   const secureUnlocked = useSecureVault((s) => s.unlocked);
-  const [providers, setProviders] = useState<{ id: Provider; name: string }[]>([]);
+  const [providers, setProviders] = useState<{ id: Provider; name: string; configured: boolean }[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [detail, setDetail] = useState<{ transfer: Transfer; files: TransferFile[] } | null>(null);
@@ -125,7 +139,7 @@ export default function CloudTransfers() {
   const refresh = useCallback(async (quiet = false) => {
     try {
       const [p, c, t] = await Promise.all([
-        get<{ providers: { id: Provider; name: string }[] }>('/cloud/providers'),
+        get<{ providers: { id: Provider; name: string; configured: boolean }[] }>('/cloud/providers'),
         get<{ connections: Connection[] }>('/cloud/connections'),
         get<{ transfers: Transfer[] }>('/cloud/transfers'),
       ]);
@@ -397,20 +411,28 @@ export default function CloudTransfers() {
 
   const percent = (t: Transfer) => t.totalBytes ? Math.min(100, Math.round(t.doneBytes * 100 / t.totalBytes)) : t.totalFiles ? Math.round(t.doneFiles * 100 / t.totalFiles) : 0;
   const visibleBrowser = browserItems.filter((x) => x.isFolder || matchesCloudFileType(x, fileFilter));
+  const connectionOptions: SelectOption<string>[] = connections.length
+    ? connections.map((c) => ({ value: c.id, label: c.label || labels[c.provider], detail: labels[c.provider], icon: PROVIDER_LOGOS[c.provider] as unknown as AppIcon }))
+    : [{ value: '', label: 'Connect an account above' }];
   return <div className="mx-auto max-w-5xl pb-10">
     <PageHeader className="pt-4 lg:pt-3" title="Connected storage" subtitle="Move files between Moments and your cloud accounts, or import a photo archive." actions={<Button size="sm" icon={RefreshCw} onClick={() => void refresh()} disabled={loading}>Refresh</Button>} />
     {error && <p role="alert" className="mt-4 rounded-2xl bg-danger/10 px-4 py-3 text-[13px] text-danger">{error}</p>}
 
     <section className="mt-5 rounded-[22px] bg-surface p-4 shadow-[0_0_0_1px_var(--border)] sm:p-5">
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-[16px] font-bold text-fg">Cloud accounts</h2><p className="mt-1 text-[13px] text-muted">Your sign-in stays protected and can be disconnected any time.</p></div><HardDrive size={21} className="text-primary" /></div>
-      {!providers.length ? <p className="mt-4 rounded-2xl bg-surface-2 p-4 text-[13px] text-muted">Cloud storage connections are not available yet. Try again later.</p> :
+      {!providers.length ? <p className="mt-4 rounded-2xl bg-surface-2 p-4 text-[13px] text-muted">Loading cloud services…</p> :
         <div className="mt-4 grid gap-3 md:grid-cols-3">{providers.map((p) => {
           const c = connections.find((x) => x.provider === p.id);
-          return <article key={p.id} className="rounded-[18px] bg-surface-2 p-4">
-            <div className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary"><CloudCog size={19} /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-fg">{p.name}</p><p className="truncate text-[12px] text-muted">{c?.label || 'Not connected'}</p></div>{c?.status === 'connected' && <CheckCircle2 size={17} className="text-emerald-500" />}</div>
+          const Logo = PROVIDER_LOGOS[p.id];
+          return <article key={p.id} className={cn('liquid-glass flex flex-col rounded-[20px] p-4', !p.configured && !c && 'opacity-80')}>
+            <div className="flex items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12),inset_0_0_0_1px_rgb(0_0_0/0.05)]"><Logo size={24} /></span>
+              <div className="min-w-0 flex-1"><p className="truncate text-[14.5px] font-semibold text-fg">{p.name}</p><p className="truncate text-[12px] text-muted">{c?.label || (p.configured ? 'Not connected' : 'Not set up on this server yet')}</p></div>
+              {c?.status === 'connected' && <CheckCircle2 size={18} className="shrink-0 text-emerald-500" aria-label="Connected" />}
+            </div>
             {c?.status === 'reauth_required' && <p className="mt-3 rounded-xl bg-amber-500/10 p-2.5 text-[12px] text-amber-700 dark:text-amber-300">Reconnect to continue{c.reauthReason ? ': ' + c.reauthReason : '.'}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {!c || c.status !== 'connected' ? <Button size="sm" variant="primary" disabled={!!busy} onClick={() => void connect(p.id)}>{c ? 'Reconnect' : 'Connect'}</Button> :
+            <div className="mt-auto flex flex-wrap gap-2 pt-3">
+              {!c || c.status !== 'connected' ? <Button size="sm" variant="primary" disabled={!!busy || !p.configured} onClick={() => void connect(p.id)}>{!p.configured ? 'Coming soon' : c ? 'Reconnect' : 'Connect'}</Button> :
                 <><Button size="sm" onClick={() => { setDirection('import'); setScopeFull(false); if (p.id === 'google') void picker(c); else void browse(c); }}>Choose files</Button><Button size="sm" onClick={() => {
                   if (!window.confirm('Disconnect ' + p.name + '?')) return;
                   void del('/cloud/connections/' + c.id).then(() => refresh(true), (e) => toast((e as Error).message));
@@ -428,24 +450,27 @@ export default function CloudTransfers() {
         <div><h2 className="text-[16px] font-bold text-fg">Start a transfer</h2><p className="mt-1 text-[13px] text-muted">Imports go to your regular library. The service can read imported files while the transfer runs.</p></div>
         <div className="flex rounded-full bg-surface-2 p-1">{(['import', 'export'] as Direction[]).map((x) => <button key={x} type="button" onClick={() => { setDirection(x); setDryRun(null); }} className={cn('rounded-full px-3.5 py-2 text-[12px] font-semibold capitalize', direction === x ? 'bg-primary text-white' : 'text-muted')}>{x}</button>)}</div>
       </div>
-      <label className="mt-4 block text-[12.5px] font-semibold text-muted">Connected account
-        <select className="input mt-1.5 w-full" value={connection?.id || ''} onChange={(e) => { setConnectionId(e.target.value); setSelectedCloud(new Map()); setBrowserPath([]); }}>
-          {connections.map((c) => <option key={c.id} value={c.id}>{labels[c.provider]} · {c.label}</option>)}
-          {!connections.length && <option value="">Connect an account above</option>}
-        </select>
-      </label>
+      <div className="mt-4">
+        <p className="mb-1.5 text-[12.5px] font-semibold text-muted">Connected account</p>
+        <Select
+          label="Connected account"
+          value={connection?.id || ''}
+          options={connectionOptions}
+          onChange={(value) => { if (!value) return; setConnectionId(value); setSelectedCloud(new Map()); setBrowserPath([]); }}
+        />
+      </div>
 
       {direction === 'import' ? <>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {connection?.provider === 'google' ? <Button size="sm" onClick={() => void picker(connection)} disabled={!!busy}>Browse Google Drive</Button> : <Button size="sm" onClick={() => void browse()} disabled={!connection || !!busy}>Browse files</Button>}
           <Button size="sm" onClick={() => { setScopeFull(!scopeFull); setSelectedCloud(new Map()); setDryRun(null); }} disabled={!connection}>{scopeFull ? 'Use selected files' : 'Import entire drive'}</Button>
-          <label className="ml-auto flex items-center gap-2 text-[12px] text-muted">Type<select className="input h-9 py-1" value={fileFilter} onChange={(e) => setFileFilter(e.target.value)}><option value="all">All files</option><option value="photos">Photos</option><option value="videos">Videos</option><option value="documents">Documents</option></select></label>
+          <div className="ml-auto flex items-center gap-2 text-[12px] text-muted">Type<Select label="File type" compact className="w-[150px]" value={fileFilter as FileType} options={FILE_TYPES} onChange={setFileFilter} /></div>
         </div>
         {scopeFull && <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-[12px] leading-relaxed text-amber-800 dark:text-amber-200">The full drive will be scanned. Google requires additional restricted access; unverified Google apps may be limited to configured test users.</p>}
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" checked={foldersToAlbums} onChange={(e) => setFoldersToAlbums(e.target.checked)} />Create albums from folders</label>
-          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" checked={keepDates} onChange={(e) => setKeepDates(e.target.checked)} />Keep original dates</label>
-          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" checked={skipDuplicates} onChange={(e) => setSkipDuplicates(e.target.checked)} />Skip duplicate source files</label>
+          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={foldersToAlbums} onChange={(e) => setFoldersToAlbums(e.target.checked)} />Create albums from folders</label>
+          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={keepDates} onChange={(e) => setKeepDates(e.target.checked)} />Keep original dates</label>
+          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={skipDuplicates} onChange={(e) => setSkipDuplicates(e.target.checked)} />Skip duplicate source files</label>
         </div>
         {selectedCloud.size > 0 && <p className="mt-3 text-[12px] text-muted">{selectedCloud.size} selected · selected folders are scanned recursively.</p>}
       </> : <>
@@ -455,14 +480,14 @@ export default function CloudTransfers() {
           <Button size="sm" onClick={() => void toggleVaultDocs()} disabled={!secureUnlocked || !!busy}>{showVaultDocs ? 'Hide Secure Vault documents' : secureUnlocked ? 'Include Secure Vault documents' : 'Unlock Secure Vault to include documents'}</Button>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" checked={albumsToFolders} onChange={(e) => setAlbumsToFolders(e.target.checked)} />Create folders from albums</label>
-          <label className="flex items-center gap-2 text-[12px] text-muted">If a file exists<select className="input h-9 py-1" value={conflictPolicy} onChange={(e) => setConflictPolicy(e.target.value as any)}><option value="rename">Rename copy</option><option value="skip">Skip</option><option value="overwrite">Overwrite</option></select></label>
-          <label className="flex items-center gap-2 text-[12px] text-muted">Export using<select className="input h-9 py-1" value={exportMode} onChange={(e) => setExportMode(e.target.value as any)}><option value="server">Background transfer</option><option value="browser">This browser</option></select></label>
+          <label className="flex items-center gap-2 text-[12px] text-muted"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={albumsToFolders} onChange={(e) => setAlbumsToFolders(e.target.checked)} />Create folders from albums</label>
+          <div className="flex items-center gap-2 text-[12px] text-muted">If a file exists<Select label="If a file exists" compact className="w-[160px]" value={conflictPolicy} options={CONFLICTS} onChange={(v) => setConflictPolicy(v)} /></div>
+          <div className="flex items-center gap-2 text-[12px] text-muted">Export using<Select label="Export using" compact className="w-[190px]" value={exportMode} options={EXPORT_MODES} onChange={(v) => setExportMode(v)} /></div>
         </div>
         {exportMode === 'browser' && <p className="mt-3 rounded-xl bg-primary-soft p-3 text-[12px] text-primary-soft-fg">Keep this tab open. Files are decrypted here before upload.</p>}
         {containsVault && <p className="mt-3 rounded-xl bg-amber-500/10 p-3 text-[12px] text-amber-800 dark:text-amber-200"><LockKeyhole size={15} className="mr-1 inline" />Secure Vault files need browser export and extra confirmation.</p>}
         <div className="mt-3 max-h-64 overflow-y-auto rounded-2xl bg-surface-2 p-2">{exportItems.map((x) => <label key={x.id} className="flex min-w-0 items-center gap-2 rounded-xl px-2 py-2">
-          <input type="checkbox" checked={selectedLibrary.has(x.id)} onChange={() => setSelectedLibrary((old) => { const next = new Set(old); if (next.has(x.id)) next.delete(x.id); else next.add(x.id); return next; })} />
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={selectedLibrary.has(x.id)} onChange={() => setSelectedLibrary((old) => { const next = new Set(old); if (next.has(x.id)) next.delete(x.id); else next.add(x.id); return next; })} />
           {x.access?.type === 'secure' ? <LockKeyhole size={15} className="text-primary" /> : <File size={15} className="text-primary" />}
           <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{x.name}</span><span className="text-[11px] text-muted">{formatBytes(x.size)}</span>
         </label>)}</div>
@@ -487,7 +512,7 @@ export default function CloudTransfers() {
       <div className="mt-3 flex flex-wrap items-center gap-1 text-[12px]"><button className="text-primary" onClick={() => { setBrowserPath([]); void browse(browserConnection, ''); }}>Home</button>{browserPath.map((x, i) => <span key={x.id} className="flex items-center gap-1"><ChevronRight size={12} /><button className="max-w-32 truncate text-primary" onClick={() => { const p = browserPath.slice(0, i + 1); setBrowserPath(p); void browse(browserConnection, p[p.length - 1].id); }}>{x.name}</button></span>)}</div>
       <p className="mt-2 text-[11px] text-muted">Select a file, or open a folder and select it to import recursively.</p>
       <div className="mt-3 max-h-72 overflow-y-auto rounded-2xl bg-surface-2 p-1">{visibleBrowser.map((x) => <div key={x.id} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 hover:bg-fg/[0.04]">
-        <input type="checkbox" checked={selectedCloud.has(x.id)} onChange={() => toggleCloud(x)} aria-label={'Select ' + x.name} />
+        <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={selectedCloud.has(x.id)} onChange={() => toggleCloud(x)} aria-label={'Select ' + x.name} />
         <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => { if (!x.isFolder) return; const id = browserConnection.provider === 'dropbox' ? (x.path || x.id) : x.id; setBrowserPath((p) => [...p, { id, name: x.name }]); void browse(browserConnection, id); }}>
           {x.isFolder ? <Folder size={15} className="text-primary" /> : <File size={15} className="text-primary" />}<span className="min-w-0 flex-1 truncate text-[12px]">{x.name}</span><span className="text-[10px] text-muted">{x.isFolder ? '' : formatBytes(x.size)}</span>
         </button></div>)}

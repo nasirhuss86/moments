@@ -187,8 +187,8 @@ cloud.use('/cloud/*', requireAuth);
 cloud.use('/cloud', requireAuth);
 
 cloud.get('/cloud/providers', (c) => c.json({
-  providers: PROVIDERS.map((provider) => ({ id: provider, name: PROVIDER_LABEL[provider], configured: Boolean(configFor(provider, c.env)) }))
-    .filter((provider) => provider.configured),
+  // All three are listed so the page can show them; unconfigured ones can't be connected yet.
+  providers: PROVIDERS.map((provider) => ({ id: provider, name: PROVIDER_LABEL[provider], configured: Boolean(configFor(provider, c.env)) })),
 }));
 
 cloud.get('/cloud/connections', async (c) => {

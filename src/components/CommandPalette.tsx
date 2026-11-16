@@ -165,15 +165,16 @@ export function CommandPalette() {
   let lastGroup = '';
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/40 px-4 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Command palette" className="sheet-surface anim-pop-in w-full max-w-[560px] overflow-hidden rounded-[22px] shadow-2xl" onKeyDown={onKeyDown}>
-        <div className="flex items-center gap-3 border-b border-line px-4">
-          <Search size={18} className="shrink-0 text-muted" aria-hidden />
+    // Spotlight-style: the page stays visible behind a light scrim; the panel itself is the glass.
+    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/[0.14] px-4 pt-[16vh] dark:bg-black/[0.32]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div role="dialog" aria-modal="true" aria-label="Command palette" className="liquid-glass spotlight-glass anim-glass-in w-full max-w-[680px] overflow-hidden rounded-[26px]" onKeyDown={onKeyDown}>
+        <div className="flex items-center gap-3.5 px-5">
+          <Search size={22} strokeWidth={2.2} className="shrink-0 text-fg/55" aria-hidden />
           <input
             ref={input}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search actions, pages, albums…"
+            placeholder="Moments Search"
             aria-label="Command palette search"
             role="combobox"
             aria-expanded="true"
@@ -182,37 +183,47 @@ export function CommandPalette() {
             aria-autocomplete="list"
             autoComplete="off"
             spellCheck={false}
-            className="h-14 min-w-0 flex-1 bg-transparent text-[15.5px] text-fg outline-none placeholder:text-muted"
+            className="h-[60px] min-w-0 flex-1 bg-transparent text-[22px] font-normal tracking-[-0.01em] text-fg outline-none placeholder:text-fg/40"
           />
-          <kbd className="rounded-md border border-line px-1.5 py-0.5 font-sans text-[11px] font-semibold text-subtle">Esc</kbd>
+          <kbd className="rounded-[7px] bg-fg/[0.07] px-2 py-1 font-sans text-[11px] font-semibold text-fg/50">esc</kbd>
         </div>
-        <ul ref={list} id={`${baseId}-list`} role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto p-2">
-          {ordered.length === 0 && <li className="px-3 py-6 text-center text-[13.5px] text-muted">No matches</li>}
+        {ordered.length > 0 && <div className="mx-4 h-px bg-fg/[0.08]" />}
+        <ul ref={list} id={`${baseId}-list`} role="listbox" aria-label="Results" className={cn('max-h-[50vh] overflow-y-auto px-2.5', ordered.length ? 'py-2' : 'py-0')}>
+          {ordered.length === 0 && query.trim() && <li className="px-3 py-5 text-center text-[13.5px] text-fg/50">No results</li>}
           {ordered.map((c, i) => {
-            const header = c.group !== lastGroup && c.group !== 'Search' ? c.group : null;
+            const header = c.group !== lastGroup && c.group !== 'Search' ? (!query.trim() && c.group === 'Actions' ? 'Suggestions' : c.group) : null;
             lastGroup = c.group;
             const Icon = c.icon;
+            const selected = i === active;
             return (
               <li key={c.id} role="presentation">
-                {header && <p className="px-3 pb-1 pt-2.5 text-[11.5px] font-semibold uppercase tracking-wide text-subtle" aria-hidden>{header}</p>}
+                {header && <p className="px-2.5 pb-1 pt-2.5 text-[11.5px] font-semibold text-fg/45" aria-hidden>{header}</p>}
                 <div
                   id={optionId(i)}
                   data-index={i}
                   role="option"
-                  aria-selected={i === active}
+                  aria-selected={selected}
                   onMouseMove={() => setActive(i)}
                   onClick={() => run(c)}
-                  className={cn('flex cursor-pointer items-center gap-3 rounded-[12px] px-3 py-2.5 text-[14px] text-fg', i === active && 'bg-fg/[0.07]')}
+                  className={cn('flex cursor-default items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-[14.5px] transition-colors duration-75', selected ? 'bg-primary text-white shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg')}
                 >
-                  <Icon size={17} className="shrink-0 text-muted" aria-hidden />
+                  <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-[8px]', selected ? 'bg-white/20 text-white' : 'bg-fg/[0.07] text-fg/70')}>
+                    <Icon size={15} strokeWidth={2.1} aria-hidden />
+                  </span>
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                  {c.hint && <span className="shrink-0 text-[11.5px] font-medium text-subtle">{c.hint}</span>}
+                  {c.hint && <span className={cn('shrink-0 text-[12px] font-medium', selected ? 'text-white/75' : 'text-fg/40')}>{c.hint}</span>}
                 </div>
               </li>
             );
           })}
         </ul>
-        {!vaultUnlocked && query.trim() && <p className="border-t border-line px-4 py-2 text-[12px] text-muted">Unlock the Secure Vault to find its entries here.</p>}
+        {(ordered.length > 0 || (!vaultUnlocked && query.trim())) && (
+          <div className="flex items-center gap-4 border-t border-fg/[0.08] px-5 py-2 text-[11.5px] text-fg/45">
+            {!vaultUnlocked && query.trim() ? <span className="min-w-0 flex-1 truncate">Unlock the Secure Vault to find its entries here.</span> : <span className="flex-1" />}
+            <span className="hidden items-center gap-1.5 sm:flex"><kbd className="font-sans">↑↓</kbd> Navigate</span>
+            <span className="flex items-center gap-1.5"><kbd className="font-sans">↵</kbd> Open</span>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

@@ -107,7 +107,7 @@ const owner = await signup();
 const other = await signup();
 const configured = await request('/cloud/providers', { cookie: owner });
 assert.equal(configured.response.status, 200);
-const providers = new Set(configured.data.providers.map((provider) => provider.id));
+const providers = new Set(configured.data.providers.filter((provider) => provider.configured).map((provider) => provider.id));
 for (const provider of ['google', 'dropbox', 'onedrive']) assert.ok(providers.has(provider), provider + ' test credentials must be configured');
 
 const google = await begin('google', owner);
