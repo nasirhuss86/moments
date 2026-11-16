@@ -35,6 +35,7 @@ import {
   type AutomationSourceType,
 } from '../services/automations';
 import { cn, formatBytes } from '../utils/format';
+import { SiteLogo } from '../components/ui/SiteLogo';
 
 type FormValues = {
   name: string;
@@ -86,24 +87,9 @@ function StatusBadge({ job }: { job: AutomationJobItem }) {
   );
 }
 
-function sourceFavicon(sourceUrl: string) {
-  try {
-    const url = new URL(sourceUrl);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    return new URL('/favicon.ico', url.origin).toString();
-  } catch {
-    return null;
-  }
-}
-
-function SourceIcon({ sourceUrl, fallback: Fallback }: { sourceUrl: string; fallback: AppIcon }) {
-  const favicon = sourceFavicon(sourceUrl);
-  return (
-    <span className="relative flex size-10 shrink-0 items-center justify-center rounded-[13px] bg-primary-soft text-primary">
-      <Fallback size={19} aria-hidden />
-      {favicon && <img src={favicon} alt="" aria-hidden className="absolute inset-0 size-full rounded-[13px] bg-white p-2 object-contain" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-    </span>
-  );
+/** The job's source site logo (crisp vector for known sites, the site's own high-res icon otherwise). */
+function SourceIcon({ sourceUrl, fallback }: { sourceUrl: string; fallback: AppIcon }) {
+  return <SiteLogo sourceUrl={sourceUrl} fallback={fallback} size={40} />;
 }
 
 function AutomationBuilder({
@@ -312,7 +298,7 @@ function AutomationCard({
   const config: AutomationConfig = automation.config;
   const Icon = config.sourceType === 'torrent' ? Magnet : config.sourceType === 'direct' ? Upload : Globe;
   const latestJob = jobs.reduce<AutomationJobItem | null>((latest, job) => !latest || job.createdAt > latest.createdAt ? job : latest, null);
-  const pipelineFavicon = latestJob ? sourceFavicon(latestJob.sourceUrl) : null;
+  const pipelineSource = latestJob?.sourceUrl ?? '';
 
   const submitJob = async (event: FormEvent) => {
     event.preventDefault();
@@ -336,7 +322,7 @@ function AutomationCard({
   return (
     <section className="overflow-hidden rounded-[22px] bg-surface shadow-[0_0_0_1px_var(--border)]">
       <div className="flex flex-wrap items-center gap-3.5 p-4 sm:p-5">
-        <span className="relative flex size-11 shrink-0 items-center justify-center rounded-[15px] bg-primary-soft text-primary"><Icon size={20} />{pipelineFavicon && <img src={pipelineFavicon} alt="" aria-hidden className="absolute inset-0 size-full rounded-[15px] bg-white p-2.5 object-contain" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}</span>
+        {pipelineSource ? <SiteLogo sourceUrl={pipelineSource} fallback={Icon} size={44} /> : <span className="flex size-11 shrink-0 items-center justify-center rounded-[15px] bg-primary-soft text-primary"><Icon size={20} /></span>}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] font-bold text-fg">{automation.name}</h2>
           <p className="mt-1 text-[12px] text-muted">{sourceLabel(config.sourceType)} <span className="px-1 text-subtle">·</span> {outputLabel(config.outputMode)}</p>

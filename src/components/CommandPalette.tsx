@@ -165,16 +165,16 @@ export function CommandPalette() {
   let lastGroup = '';
 
   return createPortal(
-    // Spotlight-style: the page stays visible behind a light scrim; the panel itself is the glass.
-    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/[0.14] px-4 pt-[16vh] dark:bg-black/[0.32]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Command palette" className="liquid-glass spotlight-glass anim-glass-in w-full max-w-[680px] overflow-hidden rounded-[26px]" onKeyDown={onKeyDown}>
-        <div className="flex items-center gap-3.5 px-5">
-          <Search size={22} strokeWidth={2.2} className="shrink-0 text-fg/55" aria-hidden />
+    // Same material as the app's dropdowns and menus (liquid-glass-panel), just larger.
+    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/[0.18] px-4 pt-[14vh] dark:bg-black/[0.35]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div role="dialog" aria-modal="true" aria-label="Command palette" className="liquid-glass liquid-glass-panel select-popover-menu anim-menu-in w-full max-w-[620px] overflow-hidden rounded-[22px] border border-line p-1.5 shadow-[0_18px_48px_-26px_rgb(0_0_0/0.65)]" onKeyDown={onKeyDown}>
+        <div className="flex h-12 items-center gap-3 rounded-[16px] bg-fg/[0.045] px-3.5">
+          <Search size={18} strokeWidth={2.1} className="shrink-0 text-muted" aria-hidden />
           <input
             ref={input}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Moments Search"
+            placeholder="Search actions, pages, albums…"
             aria-label="Command palette search"
             role="combobox"
             aria-expanded="true"
@@ -183,21 +183,22 @@ export function CommandPalette() {
             aria-autocomplete="list"
             autoComplete="off"
             spellCheck={false}
-            className="h-[60px] min-w-0 flex-1 bg-transparent text-[22px] font-normal tracking-[-0.01em] text-fg outline-none placeholder:text-fg/40"
+            className="h-full min-w-0 flex-1 bg-transparent text-[15px] font-medium text-fg outline-none placeholder:font-normal placeholder:text-muted"
           />
-          <kbd className="rounded-[7px] bg-fg/[0.07] px-2 py-1 font-sans text-[11px] font-semibold text-fg/50">esc</kbd>
+          <kbd className="rounded-md border border-line px-1.5 py-0.5 font-sans text-[11px] font-semibold text-subtle">Esc</kbd>
         </div>
-        {ordered.length > 0 && <div className="mx-4 h-px bg-fg/[0.08]" />}
-        <ul ref={list} id={`${baseId}-list`} role="listbox" aria-label="Results" className={cn('max-h-[50vh] overflow-y-auto px-2.5', ordered.length ? 'py-2' : 'py-0')}>
-          {ordered.length === 0 && query.trim() && <li className="px-3 py-5 text-center text-[13.5px] text-fg/50">No results</li>}
+        <ul ref={list} id={`${baseId}-list`} role="listbox" aria-label="Results" className={cn('max-h-[52vh] overflow-y-auto', ordered.length ? 'pt-1' : '')} style={{ overscrollBehaviorY: 'contain' }}>
+          {ordered.length === 0 && query.trim() && <li className="px-3 py-5 text-center text-[13.5px] text-muted">No results</li>}
           {ordered.map((c, i) => {
             const header = c.group !== lastGroup && c.group !== 'Search' ? (!query.trim() && c.group === 'Actions' ? 'Suggestions' : c.group) : null;
+            const divider = header && lastGroup !== '' ;
             lastGroup = c.group;
             const Icon = c.icon;
             const selected = i === active;
             return (
               <li key={c.id} role="presentation">
-                {header && <p className="px-2.5 pb-1 pt-2.5 text-[11.5px] font-semibold text-fg/45" aria-hidden>{header}</p>}
+                {divider && <div className="mx-2.5 my-1 h-px bg-line" aria-hidden />}
+                {header && <p className="px-3 pb-1 pt-1.5 text-[12px] font-semibold text-muted" aria-hidden>{header}</p>}
                 <div
                   id={optionId(i)}
                   data-index={i}
@@ -205,25 +206,17 @@ export function CommandPalette() {
                   aria-selected={selected}
                   onMouseMove={() => setActive(i)}
                   onClick={() => run(c)}
-                  className={cn('flex cursor-default items-center gap-3 rounded-[10px] px-2.5 py-[7px] text-[14.5px] transition-colors duration-75', selected ? 'bg-primary text-white shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg')}
+                  className={cn('flex h-10 cursor-default items-center gap-3 rounded-[12px] px-3 text-[14px] transition-colors', selected ? 'bg-primary-soft font-semibold text-primary-soft-fg' : 'font-medium text-fg')}
                 >
-                  <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-[8px]', selected ? 'bg-white/20 text-white' : 'bg-fg/[0.07] text-fg/70')}>
-                    <Icon size={15} strokeWidth={2.1} aria-hidden />
-                  </span>
+                  <Icon size={17} strokeWidth={2} className={cn('shrink-0', selected ? 'text-primary-soft-fg' : 'text-muted')} aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                  {c.hint && <span className={cn('shrink-0 text-[12px] font-medium', selected ? 'text-white/75' : 'text-fg/40')}>{c.hint}</span>}
+                  {c.hint && <span className="shrink-0 text-[11.5px] font-medium text-subtle">{c.hint}</span>}
                 </div>
               </li>
             );
           })}
         </ul>
-        {(ordered.length > 0 || (!vaultUnlocked && query.trim())) && (
-          <div className="flex items-center gap-4 border-t border-fg/[0.08] px-5 py-2 text-[11.5px] text-fg/45">
-            {!vaultUnlocked && query.trim() ? <span className="min-w-0 flex-1 truncate">Unlock the Secure Vault to find its entries here.</span> : <span className="flex-1" />}
-            <span className="hidden items-center gap-1.5 sm:flex"><kbd className="font-sans">↑↓</kbd> Navigate</span>
-            <span className="flex items-center gap-1.5"><kbd className="font-sans">↵</kbd> Open</span>
-          </div>
-        )}
+        {!vaultUnlocked && query.trim() && <p className="mx-2.5 mt-1 border-t border-line px-1 pb-1 pt-2 text-[12px] text-muted">Unlock the Secure Vault to find its entries here.</p>}
       </div>
     </div>,
     document.body,
