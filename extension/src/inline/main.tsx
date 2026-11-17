@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './inline.css';
 import { AlertTriangle, KeyRound, Loader2, Lock, RefreshCw, ShieldCheck, X } from '../../../src/components/ui/icons';
 import { LogoMark } from '../../../src/components/ui/Logo';
+import { Segmented } from '../../../src/components/ui/Primitives';
 import { initTheme } from '../shared/theme';
 import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from '../shared/protocol';
 
@@ -140,7 +141,7 @@ function SaveBar() {
           <LogoMark className="mt-0.5 h-[15px] w-[22px] shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-fg">Save this password in Moments?</p>
-            <p className="truncate text-[12.5px] text-muted">{info.username || 'No username'} on {info.site}</p>
+            <p className="truncate text-[12.5px] text-muted" title={info.site}>{info.username || 'No username'} on {info.siteName}</p>
             <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted"><Lock size={12} />{waiting ? (info.signedIn ? 'Unlock in the Moments window. This prompt updates once you do.' : 'Sign in in the Moments window. This prompt updates once you do.') : (info.signedIn ? 'Moments is locked.' : 'This browser isn’t signed in to Moments.')}</p>
           </div>
           <button type="button" aria-label="Close" className="ghost size-7 shrink-0 text-muted" onClick={() => void decide('dismiss')}><X size={15} /></button>
@@ -159,20 +160,25 @@ function SaveBar() {
       <div className="flex items-start gap-2.5 p-3 pb-2">
         <LogoMark className="mt-0.5 h-[15px] w-[22px] shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold text-fg">{info.mode === 'save' ? `Save login for ${info.site}?` : `Update password for ${info.site}?`}</p>
-          <p className="truncate text-[12.5px] text-muted">{info.username || 'No username'} · encrypted on this device</p>
+          <p className="truncate font-semibold text-fg" title={info.origin}>{info.mode === 'save' ? `Save login for ${info.siteName}?` : `Update password for ${info.siteName}?`}</p>
+          <p className="truncate text-[12.5px] text-muted" title={`${info.username} · ${info.site}`}>{info.username || 'No username'} · {info.site}</p>
           {!!info.breaches && <p className="mt-0.5 flex items-center gap-1 text-[12px] font-medium text-danger"><AlertTriangle size={12} />This password appeared in {info.breaches.toLocaleString()} data breaches. Consider changing it.</p>}
         </div>
         <button type="button" aria-label="Close" className="ghost size-7 shrink-0 text-muted" onClick={() => void decide('dismiss')}><X size={15} /></button>
       </div>
       {info.mode === 'save' && (
-        <div className="flex gap-2 px-3">
-          <input className="input h-9 min-w-0 flex-1 text-[13px]" aria-label="Name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
-          <select className="input h-9 w-[118px] text-[12.5px]" aria-label="Match" value={rule} onChange={(e) => setRule(e.target.value as typeof rule)}>
-            <option value="domain">Whole site</option>
-            <option value="hostname">This host</option>
-            <option value="exact">This page</option>
-          </select>
+        <div className="flex flex-col gap-2 px-3">
+          <label className="field-glass flex h-10 items-center gap-2 rounded-full px-3.5">
+            <span className="shrink-0 text-[12px] font-medium text-muted">Name</span>
+            <input className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold text-fg outline-none" aria-label="Name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <Segmented
+            label="Match"
+            className="w-full"
+            value={rule}
+            onChange={setRule}
+            options={[{ value: 'domain', label: 'Whole site' }, { value: 'hostname', label: 'This host' }, { value: 'exact', label: 'This page' }]}
+          />
         </div>
       )}
       {error && <p className="px-3 pt-1 text-[12px] text-danger">{error}</p>}

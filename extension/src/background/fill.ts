@@ -17,7 +17,7 @@ import { api } from './api';
 import { invalidateIndex, isUnlocked, matchesFor, openEntry, secureKey, state, summaries, type IndexEntry } from './vault';
 import { codeFor, codesAllowed, copyFromBackground, getSettings } from './totp';
 import { breaches, forgetGuard, lookalikeFor, wrongSite } from './guard';
-import { parseWebUrl, registrableDomain } from '../shared/match';
+import { parseWebUrl, registrableDomain, siteLabel } from '../shared/match';
 import type { ContentRequest, FormKindWire, InlineMenu, InlineRequest, SaveInfo, ToContent, WarnInfo } from '../shared/protocol';
 import { frameOf as sharedFrameOf, warningFor, type Frame } from '../shared/frames';
 
@@ -119,7 +119,7 @@ export async function handleContent(msg: ContentRequest, sender: chrome.runtime.
 }
 
 /** The save bar has name/match inputs; the update and unlock bars don't. */
-const barHeight = (mode: Capture['mode']) => (mode === 'save' ? 196 : 128);
+const barHeight = (mode: Capture['mode']) => (mode === 'save' ? 214 : 128);
 
 /** Decides what to offer for a submitted login (needs the vault unlocked) and shows the bar. */
 async function offerSave(tabId: number, url: URL, username: string, password: string) {
@@ -246,7 +246,8 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
       const c = captureFor(msg, sender);
       const site = registrableDomain(c.url.hostname);
       // Breach check: only a 5-character SHA-1 prefix leaves the browser (null if the service is unreachable).
-      return { mode: c.mode, signedIn: c.signedIn, site, origin: c.url.origin, username: c.username, suggestedName: site.charAt(0).toUpperCase() + site.slice(1), breaches: await breaches(c.password) } satisfies SaveInfo;
+      const siteName = siteLabel(c.url.hostname);
+      return { mode: c.mode, signedIn: c.signedIn, site, siteName, origin: c.url.origin, username: c.username, suggestedName: siteName, breaches: await breaches(c.password) } satisfies SaveInfo;
     }
     case 'inline.save.decide': {
       const c = captureFor(msg, sender);

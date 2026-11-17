@@ -21,3 +21,7 @@ body { color: var(--fg); }
 /* Chrome paints an opaque backdrop behind a frame whose color scheme differs from the page's, which
    would hide the glass in dark mode. Our colours come from the theme tokens, so opt out here. */
 :root, :root.dark { color-scheme: normal; }
+/* Glass text field (the name of a login being saved). */
+.field-glass { background: rgb(255 255 255 / 0.5); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.6); transition: box-shadow 160ms ease; }
+.dark .field-glass { background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.06); }
+.field-glass:focus-within { box-shadow: inset 0 0 0 1.5px var(--primary), 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }

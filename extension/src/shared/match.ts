@@ -10,7 +10,7 @@
  * Unicode lookalikes are compared after the URL parser converts them to punycode, so `examplе.com`
  * (Cyrillic е) is `xn--exampl-gwg.com` and doesn't match either. http and https never match each other.
  */
-import { getDomain } from 'tldts';
+import { getDomain, getDomainWithoutSuffix } from 'tldts';
 
 export type MatchRule = 'domain' | 'hostname' | 'exact';
 export interface SavedUrl { url: string; matchRule: MatchRule | string }
@@ -59,6 +59,20 @@ export function registrableDomain(hostname: string): string {
   const extra = extraDomain(host.split('.'));
   if (extra) return extra;
   return getDomain(host, { allowPrivateDomains: true }) ?? host;
+}
+
+/**
+ * A short, readable name for a site, used to name saved logins:
+ * `moments-cloud.eastus.cloudapp.azure.com` → "Moments Cloud", `github.com` → "Github".
+ * IP addresses and single-label hosts are kept as they are.
+ */
+export function siteLabel(hostname: string): string {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (/^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.')) return host;
+  const extra = extraDomain(host.split('.'));
+  const base = extra ? extra.split('.')[0] : getDomainWithoutSuffix(host, { allowPrivateDomains: true }) || host;
+  const words = base.split(/[-_]+/).filter(Boolean);
+  return words.length ? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : host;
 }
 
 const path = (u: URL) => u.pathname.replace(/\/+$/, '') || '/';

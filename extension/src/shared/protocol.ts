@@ -234,7 +234,7 @@ export type InlineMenu =
   | { locked: false; site: string; formKind: FormKindWire; entries: EntrySummary[]; warning: FrameWarning | null };
 
 /** `unlock`: the extension was locked or signed out when you submitted; unlocking turns it into save/update. */
-export interface SaveInfo { mode: 'save' | 'update' | 'unlock'; signedIn: boolean; site: string; origin: string; username: string; suggestedName: string; breaches: number | null }
+export interface SaveInfo { mode: 'save' | 'update' | 'unlock'; signedIn: boolean; site: string; siteName: string; origin: string; username: string; suggestedName: string; breaches: number | null }
 
 const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
 const ENTRY_ID = /^s_[A-Za-z0-9_-]{12,64}$/;

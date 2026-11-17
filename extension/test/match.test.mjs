@@ -75,3 +75,13 @@ test('shared hosting missing from the public-suffix list: each customer is its o
   assert.equal(registrableDomain('portal.azure.com'), 'azure.com');
   assert.equal(registrableDomain('login.example.co.uk'), 'example.co.uk');
 });
+
+test('readable site names for saved logins', async () => {
+  const { siteLabel } = await import('../src/shared/match.ts');
+  assert.equal(siteLabel('moments-cloud.eastus.cloudapp.azure.com'), 'Moments Cloud');
+  assert.equal(siteLabel('login.github.com'), 'Github');
+  assert.equal(siteLabel('moments.moments-cloud-storage.workers.dev'), 'Moments Cloud Storage');
+  assert.equal(siteLabel('accounts.example.co.uk'), 'Example');
+  assert.equal(siteLabel('localhost'), 'localhost');
+  assert.equal(siteLabel('192.168.1.10'), '192.168.1.10');
+});

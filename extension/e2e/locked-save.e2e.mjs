@@ -90,11 +90,14 @@ try {
   await bg({ type: 'vault.unlock', password });
   bar = await nextBar('save prompt after unlock');
   await bar.waitFor(`document.body.textContent.includes('Save login for')`, 'save prompt');
+  await bar.eval(`document.querySelector('[role=radio][aria-label="This host"]').click(), true`);
+  await bar.waitFor(`document.querySelector('[role=radio][aria-label="This host"]').getAttribute('aria-checked') === 'true'`, 'match rule chosen');
   await button(bar, 'Save');
   await bar.waitFor(`document.body.textContent.includes('Saved to Moments')`, 'saved');
   const saved = (await listSecrets()).find((e) => e.usernames?.includes('dana@example.com'));
   assert.ok(saved, 'login saved');
   assert.equal(saved.password, pw1, 'with the submitted password');
+  assert.equal(saved.urls[0].matchRule, 'hostname', 'with the match rule picked in the glass segmented control');
   assert.equal(await popup.eval(`chrome.storage.session.get('captures').then((s) => (s.captures ?? []).length)`), 0, 'pending save cleared');
 
   // 3. Signed out: asks to sign in, then saves after signing in.
