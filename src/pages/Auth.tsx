@@ -100,7 +100,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-sidebar px-4 py-10">
       <CipherBackground />
-      <div className="auth-glass anim-pop-in relative w-full max-w-[420px] rounded-[30px] p-7 sm:p-9">
+      <div className="liquid-glass auth-glass anim-glass-in w-full max-w-[420px] rounded-[30px] p-7 sm:p-9">
         <Logo stacked center />
         <h1 className="mt-7 text-center text-[26px] font-extrabold tracking-[-0.03em] text-fg">{isSignup ? 'Create your account' : 'Welcome back'}</h1>
         <p className="mt-1.5 text-center text-[14px] text-muted">
