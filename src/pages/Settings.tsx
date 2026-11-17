@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, CloudCog, Code2, Copy, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
+import { ChevronRight, CloudCog, Code2, Copy, Globe, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
 import { SecurityControls } from '../components/SecurityControls';
 import { DevicesList } from '../components/DevicesList';
@@ -314,6 +314,7 @@ export default function Settings() {
           <Row icon={ShieldCheck} label="End-to-end encryption" detail="How your photos stay private" onClick={() => setPrivacy(true)} />
           <Row icon={Search} label="On-device search" detail="Your library is searched in this browser, never on a server" />
           <Row icon={KeyRound} label="Change password" detail="We can’t reset it, so keep it safe" onClick={() => setPassword(true)} />
+          <Row icon={Globe} label="Browser extension" detail="Fill and save passwords from your Secure Vault on any site" to="/extension" />
           <Row icon={Smartphone} label="Sign out other devices" detail="Keeps this device signed in" onClick={() => setSignOutOthers(true)} />
           <DevicesList />
           <SecurityControls />

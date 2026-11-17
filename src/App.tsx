@@ -30,6 +30,7 @@ const SharePublic = lazy(() => import('./pages/SharePublic'));
 const DropUpload = lazy(() => import('./pages/DropUpload'));
 const Invite = lazy(() => import('./pages/Invite'));
 const Landing = lazy(() => import('./pages/Landing'));
+const GetExtension = lazy(() => import('./pages/GetExtension'));
 
 const page = (el: React.ReactNode) => <Suspense fallback={<PageSkeleton />}>{el}</Suspense>;
 const standalone = (el: React.ReactNode) => <Suspense fallback={<Splash />}>{el}</Suspense>;
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
   { path: '/welcome', element: <Navigate to="/" replace /> },
   { path: '/login', element: standalone(<Auth mode="login" />) },
   { path: '/signup', element: standalone(<Auth mode="signup" />) },
+  { path: '/extension', element: standalone(<GetExtension />) },
   { path: '/s/:id', element: standalone(<SharePublic />) },
   { path: '/u/:id', element: standalone(<DropUpload />) },
   { path: '/invite/:token', element: standalone(<Invite />) },

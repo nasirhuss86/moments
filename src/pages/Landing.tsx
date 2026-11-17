@@ -131,6 +131,7 @@ export default function Landing() {
             <a href="#features">Automations</a>
             <a href="#features">Sharing</a>
             <a href="#features">Secure Vault</a>
+            <Link to="/extension">Browser extension</Link>
           </div>
           <div>
             <h4>Learn</h4>

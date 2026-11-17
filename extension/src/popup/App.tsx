@@ -7,6 +7,7 @@ import { Logo } from '../../../src/components/ui/Logo';
 import { CipherBackground } from '../../../src/components/ui/CipherBackground';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
 import { IconBtn, Switch, Tile, send } from './rpc';
+import { availableUpdate, downloadPage } from '../shared/update';
 import { AddAuthenticator, Codes } from './Codes';
 import { Saves } from './Saves';
 import { Health } from './Health';
@@ -60,6 +61,7 @@ export function App() {
         </div>
       </header>
       <main className="flex flex-1 flex-col px-4 pb-4">
+        <UpdateBanner />
         {!state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
           : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
@@ -67,6 +69,23 @@ export function App() {
           : <Unlocked state={state} entries={entries} error={error} />}
       </main>
     </div>
+  );
+}
+
+/** Copies installed from the website's zip don't update themselves: say when a newer one is out. */
+function UpdateBanner() {
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => { void availableUpdate().then(setLatest); }, []);
+  if (!latest) return null;
+  return (
+    <a href={downloadPage()} target="_blank" rel="noreferrer" className="pane mb-3 flex items-center gap-3 px-3.5 py-2.5 text-[12.5px] leading-snug">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary"><RefreshCw size={15} /></span>
+      <span className="min-w-0 flex-1">
+        <b className="block text-[13px] text-fg">Update available: v{latest}</b>
+        <span className="text-muted">You have v{chrome.runtime.getManifest().version}. Get the new version</span>
+      </span>
+      <ExternalLink size={14} className="shrink-0 text-primary" />
+    </a>
   );
 }
 

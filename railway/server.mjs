@@ -33,6 +33,7 @@ const mimeTypes = new Map([
   ['.webp', 'image/webp'],
   ['.woff', 'font/woff'],
   ['.woff2', 'font/woff2'],
+  ['.zip', 'application/zip'],
 ]);
 
 function sendJson(res, statusCode, value) {
