@@ -63,7 +63,7 @@ export function App() {
         {!state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
           : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
-          : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => void run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
+          : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
           : <Unlocked state={state} entries={entries} error={error} />}
       </main>
     </div>
@@ -163,17 +163,42 @@ function Code({ busy, error, onSubmit, onCancel }: { busy: boolean; error: strin
   );
 }
 
-function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: string; busy: boolean; error: string; onSubmit: (p: string) => void; onSignOut: () => void }) {
+function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: string; busy: boolean; error: string; onSubmit: (p: string) => Promise<boolean>; onSignOut: () => void }) {
   const [password, setPassword] = useState('');
+  const bio = useBiometric();
+  const [setupNext, setSetupNext] = useState(false);
+  const submit = async () => {
+    const value = password;
+    setPassword('');
+    // Unlocked with the password and asked for fingerprint next time: run setup now (it needs the keys).
+    if ((await onSubmit(value)) && setupNext) openBiometricWindow('setup');
+  };
   return (
-    <form className="pane mt-2 flex flex-col gap-3 p-5" onSubmit={(e) => { e.preventDefault(); onSubmit(password); setPassword(''); }}>
+    <form className="pane mt-2 flex flex-col gap-3 p-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Tile size="xl" className="mx-auto"><Lock size={26} /></Tile>
       <h1 className="text-center text-[18px] font-bold text-fg">Locked</h1>
       <p className="text-center text-[13px] text-muted">Signed in as <b className="text-fg">@{username}</b>. Enter your password to unlock.</p>
       <input className="input" type="password" autoFocus autoComplete="current-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
       <ErrorText error={error} />
       <Primary busy={busy} disabled={!password}>Unlock</Primary>
-      <BiometricUnlockButton />
+      {bio.available && bio.enrolled && (
+        <button type="button" className="glass h-11 w-full text-[13.5px] font-semibold" onClick={() => openBiometricWindow('unlock')}>
+          <Fingerprint size={17} className="text-primary" /> Unlock with fingerprint or face
+        </button>
+      )}
+      {bio.available && bio.enrolled === false && (
+        <div className="flex items-center gap-3 rounded-[16px] bg-fg/[0.04] px-3 py-2.5 text-left">
+          <Fingerprint size={18} className="shrink-0 text-primary" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-fg">Use fingerprint or face next time</span>
+            <span className="block text-[11.5px] leading-snug text-muted">Unlock with your password once, then confirm with Windows Hello or Touch ID.</span>
+          </span>
+          <Switch checked={setupNext} label="Use fingerprint or face next time" onChange={() => setSetupNext((v) => !v)} />
+        </div>
+      )}
+      {bio.available === false && (
+        <p className="flex items-center justify-center gap-1.5 text-center text-[11.5px] text-subtle"><Fingerprint size={13} aria-hidden />Fingerprint unlock needs Windows Hello or Touch ID on this computer.</p>
+      )}
       <button type="button" className="text-[13px] font-medium text-muted hover:text-fg" onClick={onSignOut}>Sign out of this browser</button>
     </form>
   );
@@ -185,25 +210,21 @@ const openBiometricWindow = (mode: 'setup' | 'unlock') => {
   window.close();
 };
 
-/** Platform authenticator present (Windows Hello / Touch ID)? PRF support itself is checked at setup. */
+/** Platform authenticator present (Windows Hello / Touch ID)? null while checking. PRF support itself is checked at setup. */
 function usePlatformAuthenticator() {
-  const [available, setAvailable] = useState(false);
+  const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => {
     void (typeof PublicKeyCredential !== 'undefined' ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : Promise.resolve(false)).then(setAvailable, () => setAvailable(false));
   }, []);
   return available;
 }
 
-function BiometricUnlockButton() {
+/** Whether fingerprint/face unlock can be used (`available`) and is set up for this browser (`enrolled`); null while checking. */
+function useBiometric() {
   const available = usePlatformAuthenticator();
-  const [enrolled, setEnrolled] = useState(false);
+  const [enrolled, setEnrolled] = useState<boolean | null>(null);
   useEffect(() => { void send({ type: 'prf.status' }).then((r) => setEnrolled(Boolean(r.ok && r.prf?.enrolled))); }, []);
-  if (!available || !enrolled) return null;
-  return (
-    <button type="button" className="glass h-11 w-full text-[13.5px] font-semibold" onClick={() => openBiometricWindow('unlock')}>
-      <Fingerprint size={16} /> Unlock with fingerprint or face
-    </button>
-  );
+  return { available, enrolled };
 }
 
 function BiometricSetting() {

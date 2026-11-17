@@ -35,7 +35,7 @@ await call('/secrets', { cookie, body: { id: id0, ...(await createSecretEnvelope
 const browser = await launch({ headless: process.env.HEADED !== '1' });
 try {
   const id = await browser.loadExtension(dist);
-  const popup = await browser.open(`chrome-extension://${id}/popup.html`);
+  let popup = await browser.open(`chrome-extension://${id}/popup.html`);
   await popup.waitFor(`!!document.querySelector('input[aria-label="Username"]')`, 'sign-in form');
   await popup.eval(typeInto('input[aria-label="Username"]', username));
   await popup.eval(typeInto('input[aria-label="Password"]', password));
@@ -48,6 +48,24 @@ try {
   const platform = await popup.eval(`PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`);
   await new Promise((r) => setTimeout(r, 500));
   assert.equal((await popup.eval(`document.body.textContent`)).includes('Fingerprint or face unlock'), platform, `shown exactly when available (available: ${platform})`);
+
+  // 0. With a platform authenticator, the lock screen offers fingerprint setup; unlocking with the
+  //    switch on opens the setup window (it needs the unlocked keys).
+  await browser.send('WebAuthn.enable', {}, popup.sessionId);
+  await browser.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true } }, popup.sessionId);
+  await bg({ type: 'vault.lock' });
+  await popup.navigate(`chrome-extension://${id}/popup.html`);
+  await popup.waitFor(`document.body.textContent.includes('Use fingerprint or face next time')`, 'setup offer on the lock screen');
+  await popup.eval(`document.querySelector('[role=switch][aria-label="Use fingerprint or face next time"]').click(), true`);
+  await popup.eval(typeInto('input[aria-label="Password"]', password));
+  await popup.eval(`document.querySelector('form').requestSubmit(), true`);
+  await browser.waitForTarget((t) => t.url.includes('unlock.html?mode=setup'), 'setup window opened after a password unlock');
+  // The popup closes itself so the system dialog can take focus; reopen it.
+  await new Promise((r) => setTimeout(r, 300));
+  popup = await browser.open(`chrome-extension://${id}/popup.html`);
+  await browser.send('WebAuthn.enable', {}, popup.sessionId);
+  await browser.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true } }, popup.sessionId);
+  assert.equal(await status(), 'unlocked');
 
   const page = await browser.open(`chrome-extension://${id}/unlock.html?mode=setup`);
   await browser.send('WebAuthn.enable', {}, page.sessionId);
@@ -75,9 +93,11 @@ try {
   for (const k of [session.vault, session.hash, session.secure]) assert.ok(!blob.includes(k), 'raw keys never stored in storage.local');
   assert.ok(JSON.parse(blob).wrapped.length > 100, 'wrapped keys are stored');
 
-  // 3. Lock, then unlock with the authenticator only.
+  // 3. Lock, then unlock with the authenticator only. The lock screen now offers it.
   await bg({ type: 'vault.lock' });
   assert.equal(await status(), 'locked');
+  await popup.navigate(`chrome-extension://${id}/popup.html`);
+  await popup.waitFor(`document.body.textContent.includes('Unlock with fingerprint or face')`, 'fingerprint button on the lock screen');
   await page.navigate(`chrome-extension://${id}/unlock.html?mode=unlock`);
   await clickMain();
   await page.waitFor(`document.body.textContent.includes('Unlocked')`, 'unlocked with PRF', 30_000);
@@ -106,7 +126,7 @@ try {
   assert.equal(await status(), 'signedOut');
   assert.equal(await popup.eval(`chrome.storage.local.get('prf').then((s) => 'prf' in s)`), false, 'the PRF blob is deleted with the device');
 
-  console.log('Extension PRF E2E passed: option shown only with a platform authenticator, refused without PRF, setup stores only wrapped keys, unlock with PRF, other authenticator and forged output refused, revocation deletes the blob.');
+  console.log('Extension PRF E2E passed: option shown only with a platform authenticator, lock screen offers setup then the fingerprint button, refused without PRF, setup stores only wrapped keys, unlock with PRF, other authenticator and forged output refused, revocation deletes the blob.');
 } finally {
   await browser.close();
 }
