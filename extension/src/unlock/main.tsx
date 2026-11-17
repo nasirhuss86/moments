@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '../popup/popup.css';
 import { CheckCircle2, Fingerprint, Loader2 } from '../../../src/components/ui/icons';
 import { Logo } from '../../../src/components/ui/Logo';
+import { CipherBackground } from '../../../src/components/ui/CipherBackground';
 import { b64u, fromB64u } from '../../../src/services/vault';
 import type { PrfStatus } from '../shared/protocol';
 import { Tile, send } from '../popup/rpc';
@@ -83,7 +84,8 @@ function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-5 text-center">
+    <div className="relative isolate flex min-h-screen flex-col items-center justify-center gap-4 p-5 text-center">
+      <CipherBackground className="-z-10" />
       <Logo />
       <div className="pane flex w-full flex-col items-center gap-3.5 px-5 py-6">
       <Tile size="xl" tone={done ? 'ok' : 'primary'}>{done ? <CheckCircle2 size={30} /> : <Fingerprint size={30} />}</Tile>

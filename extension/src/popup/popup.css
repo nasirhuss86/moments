@@ -18,7 +18,6 @@ body {
   border-radius: 22px;
   background: color-mix(in srgb, var(--surface) 42%, transparent);
   backdrop-filter: blur(22px) saturate(170%);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
   box-shadow: var(--liquid-glass-rim);
 }
 .dark .pane { background: rgb(255 255 255 / 0.045); }
@@ -33,7 +32,6 @@ body {
   padding: 0 18px;
   background: color-mix(in srgb, var(--surface) 55%, transparent);
   backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
 }
 .dark .input { background: rgb(255 255 255 / 0.05); }
 

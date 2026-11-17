@@ -4,6 +4,7 @@ import { Segmented } from '../../../src/components/ui/Primitives';
 import { isDark, onThemeChange, setThemePref, themePref } from '../shared/theme';
 import { generatePassword } from '../../../src/services/secrets';
 import { Logo } from '../../../src/components/ui/Logo';
+import { CipherBackground } from '../../../src/components/ui/CipherBackground';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
 import { IconBtn, Switch, Tile, send } from './rpc';
 import { AddAuthenticator, Codes } from './Codes';
@@ -44,7 +45,8 @@ export function App() {
   }, [state?.status]);
 
   return (
-    <div className="flex min-h-[520px] flex-col">
+    <div className="relative isolate flex min-h-[520px] flex-col">
+      <CipherBackground className="-z-10" />
       <header className="flex h-16 items-center gap-2 px-4 pt-1">
         <Logo />
         <div className="ml-auto flex items-center gap-1.5">

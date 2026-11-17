@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AtSign, Check, Eye, EyeOff, Loader2, Lock, ShieldCheck, X } from '../components/ui/icons';
 import { useSession } from '../stores/session';
 import { Logo } from '../components/ui/Logo';
+import { CipherBackground } from '../components/ui/CipherBackground';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Dialogs';
 import { get } from '../services/api';
@@ -97,9 +98,9 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
 
   const query = location.search;
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-sidebar px-4 py-10">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(60%_50%_at_80%_0%,rgb(130_117_255/0.22),transparent),radial-gradient(50%_40%_at_0%_100%,rgb(255_160_210/0.18),transparent)]" />
-      <div className="sheet-surface anim-pop-in relative w-full max-w-[420px] rounded-[30px] p-7 sm:p-9">
+    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-sidebar px-4 py-10">
+      <CipherBackground />
+      <div className="auth-glass anim-pop-in relative w-full max-w-[420px] rounded-[30px] p-7 sm:p-9">
         <Logo stacked center />
         <h1 className="mt-7 text-center text-[26px] font-extrabold tracking-[-0.03em] text-fg">{isSignup ? 'Create your account' : 'Welcome back'}</h1>
         <p className="mt-1.5 text-center text-[14px] text-muted">
