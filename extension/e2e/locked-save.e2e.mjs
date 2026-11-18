@@ -40,7 +40,7 @@ const listSecrets = async () => {
 const browser = await launch({ headless: process.env.HEADED !== '1' });
 try {
   const id = await browser.loadExtension(dist);
-  const popup = await browser.open(`chrome-extension://${id}/popup.html`);
+  let popup = await browser.open(`chrome-extension://${id}/popup.html`);
   const bg = (msg) => popup.eval(`chrome.runtime.sendMessage(${JSON.stringify({ v: 1, ...msg })})`);
   const signIn = async () => {
     await popup.navigate(`chrome-extension://${id}/popup.html`);
@@ -90,6 +90,12 @@ try {
   await bg({ type: 'vault.unlock', password });
   bar = await nextBar('save prompt after unlock');
   await bar.waitFor(`document.body.textContent.includes('Save login for')`, 'save prompt');
+  // Taller content (e.g. a breach warning) grows the frame instead of clipping the buttons.
+  const before = await bar.eval('innerHeight');
+  await bar.eval(`document.querySelector('.bar-glass > div').prepend(Object.assign(document.createElement('div'), { id: 'grow', style: 'height:120px' })), true`);
+  await bar.waitFor(`innerHeight >= ${before} + 110`, 'prompt grew to fit');
+  assert.ok(await bar.eval(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Save').getBoundingClientRect(); return b.bottom <= innerHeight; })()`), 'Save button fully visible');
+  await bar.eval(`document.getElementById('grow').remove(), true`);
   await bar.eval(`document.querySelector('[role=radio][aria-label="This host"]').click(), true`);
   await bar.waitFor(`document.querySelector('[role=radio][aria-label="This host"]').getAttribute('aria-checked') === 'true'`, 'match rule chosen');
   await button(bar, 'Save');
@@ -122,8 +128,22 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal((await browser.targets()).filter((t) => t.url.includes('#save:') && !seen.has(t.url)).length, 0, 'no prompt after a dismissal');
 
-  // 5. Reloading the extension orphans the page's old script: it retires quietly instead of throwing
-  //    "Extension context invalidated" on every focus, click and submit.
+  // 5. A prompt whose save is gone says so and closes; a stale id can't close the prompt that's showing.
+  await bg({ type: 'vault.lock' });
+  await signUp('hal@example.com', `example-not-real-${b64u(randomBytes(9))}`);
+  bar = await nextBar('prompt before reload');
+  await bar.waitFor(`document.body.textContent.includes('Unlock to save')`, 'unlock prompt');
+  const gone = await bar.eval(`chrome.runtime.sendMessage({ v: 1, type: 'inline.save.info', nonce: '${'B'.repeat(32)}' })`);
+  assert.equal(gone.ok, false);
+  assert.match(gone.error, /timed out/, 'plain explanation instead of "expired"');
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.ok((await browser.targets()).some((t) => t.targetId === bar.targetId), 'the real prompt is still showing');
+
+  // 6. Reloading or updating the extension takes its now-dead prompt off the page (clicking it would
+  //    only fail) and the page's old script retires quietly instead of throwing "Extension context invalidated".
+  await popup.eval('chrome.runtime.reload(), true').catch(() => {});
+  await page.waitFor(`document.querySelectorAll('moments-ui').length === 0`, 'stale prompt removed after the extension reloaded', 6000);
+  popup = await browser.open(`chrome-extension://${id}/popup.html`);
   await page.navigate(`${sites.A}/signup.html`);
   await page.waitFor(`!!document.querySelector('#pass2')`, 'signup page');
   const errors = [];
@@ -139,7 +159,7 @@ try {
   await new Promise((r) => setTimeout(r, 1500));
   assert.deepEqual(errors.filter((e) => /context invalidated/i.test(e)), [], 'no errors from the orphaned script');
 
-  console.log('Extension locked-save E2E passed: prompt while locked, pending save kept in session storage only, unlock → save, signed out → sign in → save, dismissal respected, orphaned script retires quietly after a reload.');
+  console.log('Extension locked-save E2E passed: prompt while locked, prompt grows to fit taller content, timed-out prompt explains and closes, stale prompt removed when the extension reloads, pending save kept in session storage only, unlock → save, signed out → sign in → save, dismissal respected, orphaned script retires quietly after a reload.');
 } finally {
   await browser.close();
   sites.close();

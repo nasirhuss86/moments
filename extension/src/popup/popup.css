@@ -37,3 +37,47 @@ body {
 
 /* The fingerprint window is a normal window, not the 360px toolbar popup. */
 html.window-page, html.window-page body { width: auto; min-height: 100vh; }
+
+/*
+ * Liquid glass (html.lg, set by shared/liquidGlass.ts): every pane, input and neutral glass button
+ * refracts its backdrop through its own lens filter (--lg-backdrop, set per element) and takes the
+ * user's tint, rim light and shadow from Glass settings. --lg-backdrop must not inherit, or a button
+ * inside a pane would briefly use the pane's (differently sized) lens.
+ */
+@property --lg-backdrop { syntax: "*"; inherits: false; }
+
+html.lg .pane,
+html.lg .input {
+  background: var(--lg-tint);
+  backdrop-filter: var(--lg-backdrop, blur(var(--lg-frost)) saturate(165%));
+}
+html.lg .pane { box-shadow: var(--lg-rim), var(--lg-drop); }
+html.lg .input { box-shadow: var(--lg-rim); }
+html.lg .glass::before { backdrop-filter: var(--lg-backdrop, blur(var(--lg-frost)) saturate(165%)); }
+html.lg .glass:not(.glass-primary, .glass-danger, .glass-active, .glass-dark)::before { background: var(--lg-tint); }
+
+/* Glass settings: preview scene behind the draggable lens. */
+.lg-scene { background: linear-gradient(100deg, #b9bcc6, #eef0f4 70%); }
+.dark .lg-scene { background: linear-gradient(100deg, #1b1d24, #343844 70%); }
+
+/* Range sliders: filled track, white glass thumb. */
+.lg-range { appearance: none; display: block; width: 100%; height: 24px; background: transparent; cursor: pointer; }
+.lg-range:disabled { cursor: default; }
+.lg-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--fill), color-mix(in srgb, var(--fg) 13%, transparent) var(--fill));
+}
+.lg-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 7px rgb(0 0 0 / 0.25), inset 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  transition: transform 120ms ease;
+}
+.lg-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.lg-range:focus-visible { outline: none; }
+.lg-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent), 0 2px 7px rgb(0 0 0 / 0.25); }

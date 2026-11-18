@@ -136,4 +136,6 @@ export {
   Wifi,
   Xmark as X,
   Crown,
+  Droplet,
+  MagicStar as Sparkles,
 } from 'reicon-react';

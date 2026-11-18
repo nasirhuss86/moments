@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Copy, ExternalLink, Fingerprint, Globe, KeyRound, LayoutGrid, Loader2, Lock, LogOut, Monitor, Moon, RefreshCw, Search, ShieldCheck, Sun, UserRound as User } from '../../../src/components/ui/icons';
+import { Copy, Droplet, ExternalLink, Fingerprint, Globe, KeyRound, LayoutGrid, Loader2, Lock, LogOut, Monitor, Moon, RefreshCw, Search, ShieldCheck, Sun, UserRound as User } from '../../../src/components/ui/icons';
 import { Segmented } from '../../../src/components/ui/Primitives';
 import { isDark, onThemeChange, setThemePref, themePref } from '../shared/theme';
 import { generatePassword } from '../../../src/services/secrets';
@@ -10,6 +10,7 @@ import { IconBtn, Switch, Tile, send } from './rpc';
 import { availableUpdate, downloadPage } from '../shared/update';
 import { AddAuthenticator, Codes } from './Codes';
 import { Saves } from './Saves';
+import { GlassSettings } from './GlassSettings';
 import { Health } from './Health';
 
 const API_BASE: string = import.meta.env.VITE_EXT_API_BASE;
@@ -28,6 +29,7 @@ export function App() {
   const [entries, setEntries] = useState<EntrySummary[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [glassOpen, setGlassOpen] = useState(false);
 
   const run = async (msg: Body<PopupRequest>) => {
     setBusy(true); setError('');
@@ -47,11 +49,12 @@ export function App() {
 
   return (
     <div className="relative isolate flex min-h-[520px] flex-col">
-      <CipherBackground className="-z-10" />
+      <CipherBackground fixed className="-z-10" />
       <header className="flex h-16 items-center gap-2 px-4 pt-1">
         <Logo />
         <div className="ml-auto flex items-center gap-1.5">
           <ThemeToggle />
+          <IconBtn label="Glass settings" onClick={() => setGlassOpen((o) => !o)}><Droplet size={16} /></IconBtn>
           {state?.status === 'unlocked' && (
             <>
               <IconBtn label="Lock" onClick={() => void run({ type: 'vault.lock' })}><Lock size={17} /></IconBtn>
@@ -62,7 +65,8 @@ export function App() {
       </header>
       <main className="flex flex-1 flex-col px-4 pb-4">
         <UpdateBanner />
-        {!state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
+        {glassOpen ? <GlassSettings onClose={() => setGlassOpen(false)} />
+          : !state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
           : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
           : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />

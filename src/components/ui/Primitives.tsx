@@ -92,7 +92,8 @@ export function Segmented<T extends string>({
   iconOnly?: boolean;
   className?: string;
 }) {
-  const idx = Math.max(0, options.findIndex((o) => o.value === value));
+  const found = options.findIndex((o) => o.value === value);
+  const idx = Math.max(0, found);
   const w = iconOnly ? 36 : undefined;
   return (
     <div
@@ -103,7 +104,10 @@ export function Segmented<T extends string>({
     >
       <span
         aria-hidden
-        className="absolute inset-y-1 left-1 rounded-full bg-surface shadow-[0_1px_3px_rgb(30_26_80/0.12),0_0_0_0.5px_rgb(30_26_80/0.05)] transition-transform duration-300 ease-out-soft dark:bg-white/[0.14] dark:shadow-none"
+        className={cn(
+          'absolute inset-y-1 left-1 rounded-full bg-surface shadow-[0_1px_3px_rgb(30_26_80/0.12),0_0_0_0.5px_rgb(30_26_80/0.05)] transition-transform duration-300 ease-out-soft dark:bg-white/[0.14] dark:shadow-none',
+          found < 0 && 'opacity-0', // value isn't one of the options (e.g. a custom mix): no selection shown
+        )}
         style={{
           width: iconOnly ? w : `calc((100% - 8px) / ${options.length})`,
           transform: `translateX(${iconOnly ? idx * (w ?? 0) : idx * 100}${iconOnly ? 'px' : '%'})`,

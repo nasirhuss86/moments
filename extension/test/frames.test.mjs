@@ -43,6 +43,8 @@ test('in-page UI messages need a valid nonce and entry id', () => {
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.fill', nonce, entryId: 's_abcdefghijkl', force: 'yes' }).force, false, 'force must be exactly true');
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.save.decide', nonce, action: 'delete', name: 'x', matchRule: 'domain' }), null);
   assert.equal(parseInlineRequest({ v: 1, type: 'inline.unknown', nonce }), null);
+  assert.deepEqual(parseInlineRequest({ v: 1, type: 'inline.resize', nonce, height: 260 }), { v: 1, type: 'inline.resize', nonce, height: 260 });
+  for (const height of [12, 5000, 260.5, '260', undefined]) assert.equal(parseInlineRequest({ v: 1, type: 'inline.resize', nonce, height }), null, `bad height ${height}`);
 });
 
 test('forms that post the password over http or to another site need confirmation', () => {

@@ -14,14 +14,18 @@ const CELL_W = 15;
 const CELL_H = 19;
 const RADIUS = 130;
 const BASE_ALPHA = 0.085;
-const FONT = '500 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const font = (dpr: number) => `500 ${11.5 * dpr}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
 
 function cssColor(name: string, fallback: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
 }
 
-export function CipherBackground({ className }: { className?: string }) {
+/**
+ * `fixed` pins the field to the viewport (extension popup/windows), so it always fills the window
+ * even when the content is shorter than the window Chrome opened.
+ */
+export function CipherBackground({ className, fixed }: { className?: string; fixed?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -32,7 +36,9 @@ export function CipherBackground({ className }: { className?: string }) {
 
     // All mutable animation state lives here (outside React; nothing re-renders).
     const st = {
-      cols: 0, rows: 0, dpr: 1,
+      // Cells are whole device pixels (cw×ch). With fractional scaling (e.g. 150%), CSS-pixel cells
+      // land between pixels and every redraw leaves faint residue, so hovered areas grew brighter.
+      cols: 0, rows: 0, dpr: 1, cw: CELL_W, ch: CELL_H, radius: RADIUS,
       chars: new Uint8Array(0), heat: new Float32Array(0), hot: new Set<number>(),
       fg: '#888', accent: '#6d5cff',
       px: -1e4, py: -1e4, inside: false,
@@ -45,19 +51,20 @@ export function CipherBackground({ className }: { className?: string }) {
     };
 
     const drawCell = (i: number) => {
-      const x = (i % st.cols) * CELL_W;
-      const y = Math.floor(i / st.cols) * CELL_H;
-      ctx.clearRect(x, y, CELL_W, CELL_H);
+      const x = (i % st.cols) * st.cw;
+      const y = Math.floor(i / st.cols) * st.ch;
+      ctx.clearRect(x, y, st.cw, st.ch);
       const h = st.heat[i];
       ctx.globalAlpha = BASE_ALPHA + h * 0.75;
       ctx.fillStyle = h > 0.04 ? st.accent : st.fg;
-      ctx.fillText(CHARS[st.chars[i]], x + CELL_W / 2, y + CELL_H / 2 + 0.5);
+      ctx.fillText(CHARS[st.chars[i]], x + st.cw / 2, y + st.ch / 2 + st.dpr / 2);
     };
 
     const drawAll = () => {
-      ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.font = FONT;
+      ctx.font = font(st.dpr);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < st.chars.length; i++) drawCell(i);
@@ -70,8 +77,11 @@ export function CipherBackground({ className }: { className?: string }) {
       st.dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * st.dpr);
       canvas.height = Math.round(h * st.dpr);
-      st.cols = Math.ceil(w / CELL_W);
-      st.rows = Math.ceil(h / CELL_H);
+      st.cw = Math.max(1, Math.round(CELL_W * st.dpr));
+      st.ch = Math.max(1, Math.round(CELL_H * st.dpr));
+      st.radius = RADIUS * st.dpr;
+      st.cols = Math.ceil(canvas.width / st.cw);
+      st.rows = Math.ceil(canvas.height / st.ch);
       st.chars = new Uint8Array(st.cols * st.rows);
       st.heat = new Float32Array(st.cols * st.rows);
       st.hot.clear();
@@ -90,9 +100,9 @@ export function CipherBackground({ className }: { className?: string }) {
 
     const onMove = (e: PointerEvent) => {
       const r = canvas.getBoundingClientRect();
-      st.px = e.clientX - r.left;
-      st.py = e.clientY - r.top;
-      st.inside = st.px >= -RADIUS && st.py >= -RADIUS && st.px <= r.width + RADIUS && st.py <= r.height + RADIUS;
+      st.px = (e.clientX - r.left) * st.dpr;
+      st.py = (e.clientY - r.top) * st.dpr;
+      st.inside = st.px >= -st.radius && st.py >= -st.radius && st.px <= canvas.width + st.radius && st.py <= canvas.height + st.radius;
     };
     const onLeave = () => { st.inside = false; };
     window.addEventListener('pointermove', onMove, { passive: true });
@@ -102,19 +112,19 @@ export function CipherBackground({ className }: { className?: string }) {
       st.raf = requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - st.last) / 1000);
       st.last = now;
-      ctx.font = FONT;
+      ctx.font = font(st.dpr);
 
       // Warm the cells around the pointer.
       if (st.inside) {
-        const c0 = Math.max(0, Math.floor((st.px - RADIUS) / CELL_W));
-        const c1 = Math.min(st.cols - 1, Math.floor((st.px + RADIUS) / CELL_W));
-        const r0 = Math.max(0, Math.floor((st.py - RADIUS) / CELL_H));
-        const r1 = Math.min(st.rows - 1, Math.floor((st.py + RADIUS) / CELL_H));
+        const c0 = Math.max(0, Math.floor((st.px - st.radius) / st.cw));
+        const c1 = Math.min(st.cols - 1, Math.floor((st.px + st.radius) / st.cw));
+        const r0 = Math.max(0, Math.floor((st.py - st.radius) / st.ch));
+        const r1 = Math.min(st.rows - 1, Math.floor((st.py + st.radius) / st.ch));
         for (let r = r0; r <= r1; r++) {
           for (let c = c0; c <= c1; c++) {
-            const dx = c * CELL_W + CELL_W / 2 - st.px;
-            const dy = r * CELL_H + CELL_H / 2 - st.py;
-            const t = 1 - Math.sqrt(dx * dx + dy * dy) / RADIUS;
+            const dx = c * st.cw + st.cw / 2 - st.px;
+            const dy = r * st.ch + st.ch / 2 - st.py;
+            const t = 1 - Math.sqrt(dx * dx + dy * dy) / st.radius;
             if (t <= 0) continue;
             const i = r * st.cols + c;
             const target = t * t;
@@ -162,5 +172,5 @@ export function CipherBackground({ className }: { className?: string }) {
     };
   }, []);
 
-  return <canvas ref={ref} aria-hidden className={cn('pointer-events-none absolute inset-0 size-full', className)} />;
+  return <canvas ref={ref} aria-hidden className={cn('pointer-events-none inset-0', fixed ? 'fixed h-dvh w-screen' : 'absolute size-full', className)} />;
 }

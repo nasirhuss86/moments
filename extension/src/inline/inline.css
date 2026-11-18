@@ -5,7 +5,10 @@
 html, body { margin: 0; background: transparent; overflow: hidden; }
 body { color: var(--fg); }
 
-/* Inside the glass frame: the website's liquid-glass tint and rim (the blur itself is on the frame). */
+/* Inside the glass frame: tint and rim light from the user's Glass settings (--lg-*, set by
+   syncGlassVars). The bending, frost and shadow are drawn on the page side, behind this frame. Over a
+   busy website text must stay readable, so a base layer keeps some opacity; more frost needs less. */
+/* Classic (default): the original frame tint and rim. */
 .bar-glass {
   border-radius: 22px;
   background: rgb(255 255 255 / 0.68);
@@ -14,6 +17,17 @@ body { color: var(--fg); }
 .dark .bar-glass {
   background: rgb(22 24 31 / 0.72);
   box-shadow: var(--liquid-glass-rim), inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+}
+/* Custom glass (html.lg): the user's tint and rim light over a readability base. */
+html.lg .bar-glass {
+  background: linear-gradient(var(--lg-tint, transparent), var(--lg-tint, transparent)),
+    rgb(255 255 255 / calc(0.66 - var(--lg-frost-n, 0) * 0.012));
+  box-shadow: var(--lg-rim, var(--liquid-glass-rim)), inset 0 0 0 0.5px rgb(255 255 255 / 0.5);
+}
+html.lg.dark .bar-glass {
+  background: linear-gradient(var(--lg-tint, transparent), var(--lg-tint, transparent)),
+    rgb(22 24 31 / calc(0.72 - var(--lg-frost-n, 0) * 0.012));
+  box-shadow: var(--lg-rim, var(--liquid-glass-rim)), inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
 }
 .bar-glass .input { background: rgb(255 255 255 / 0.55); }
 .dark .bar-glass .input { background: rgb(255 255 255 / 0.06); }

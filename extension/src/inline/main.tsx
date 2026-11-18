@@ -1,10 +1,11 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './inline.css';
 import { AlertTriangle, KeyRound, Loader2, Lock, RefreshCw, ShieldCheck, X } from '../../../src/components/ui/icons';
 import { LogoMark } from '../../../src/components/ui/Logo';
 import { Segmented } from '../../../src/components/ui/Primitives';
 import { initTheme } from '../shared/theme';
+import { syncGlassVars } from '../shared/liquidGlass';
 import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from '../shared/protocol';
 
 /**
@@ -14,12 +15,20 @@ import type { FrameWarning, InlineMenu, InlineRequest, SaveInfo, WarnInfo } from
  */
 
 initTheme();
+syncGlassVars();
 
 const [mode, nonce] = location.hash.slice(1).split(':');
 
 type Body<T> = T extends unknown ? Omit<T, 'v' | 'nonce'> : never;
 async function send<T>(msg: Body<InlineRequest>): Promise<T> {
-  const r = (await chrome.runtime.sendMessage({ v: 1, nonce, ...msg })) as { ok: boolean; data?: T; error?: string } | undefined;
+  let r: { ok: boolean; data?: T; error?: string } | undefined;
+  try {
+    r = (await chrome.runtime.sendMessage({ v: 1, nonce, ...msg })) as typeof r;
+  } catch (e) {
+    // The extension was reloaded or updated under this prompt (the page removes it shortly).
+    if (/context invalidated/i.test(String((e as Error)?.message))) throw new Error('Moments was updated. Reload this page to use it.');
+    throw e;
+  }
   if (!r?.ok) throw new Error(r?.error || 'Moments isn’t responding.');
   return r.data as T;
 }
@@ -40,8 +49,28 @@ function warnText(w: FrameWarning) {
 }
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
+/**
+ * Glass frame body. When the content is taller than the frame (a breach warning, a long error), it
+ * asks for more height instead of being clipped.
+ */
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="bar-glass flex min-h-screen flex-col overflow-hidden text-[13.5px]">{children}</div>;
+  const inner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const asked = { height: 0 };
+    const ro = new ResizeObserver(() => {
+      const need = Math.ceil(el.getBoundingClientRect().height);
+      if (need > window.innerHeight + 1 && need !== asked.height) { asked.height = need; void send({ type: 'inline.resize', height: Math.min(800, need) }).catch(() => {}); }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="bar-glass flex min-h-screen flex-col overflow-hidden text-[13.5px]">
+      <div ref={inner} className="flex flex-1 flex-col">{children}</div>
+    </div>
+  );
 }
 
 function Menu() {

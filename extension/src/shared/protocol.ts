@@ -187,7 +187,9 @@ export type ToContent =
   /** Closes that bar only if it's still the one showing (`nonce`), so a late close can't hide a newer prompt. */
   | { type: 'savebar.close'; nonce: string }
   | { type: 'warnbar.show'; nonce: string; height: number }
-  | { type: 'warnbar.close'; nonce: string };
+  | { type: 'warnbar.close'; nonce: string }
+  /** The frame showing `nonce` needs this much height (its content grew, e.g. a breach warning). */
+  | { type: 'frame.resize'; nonce: string; height: number };
 
 const FIELD_ID = /^f[0-9a-z]{1,12}$/;
 
@@ -222,7 +224,8 @@ export type InlineRequest =
   | { v: 1; type: 'inline.save.info'; nonce: string }
   | { v: 1; type: 'inline.save.decide'; nonce: string; action: 'save' | 'update' | 'never' | 'dismiss' | 'unlock'; name: string; matchRule: 'domain' | 'hostname' | 'exact' }
   | { v: 1; type: 'inline.warn.info'; nonce: string }
-  | { v: 1; type: 'inline.warn.decide'; nonce: string; action: 'leave' | 'trust' | 'dismiss' };
+  | { v: 1; type: 'inline.warn.decide'; nonce: string; action: 'leave' | 'trust' | 'dismiss' }
+  | { v: 1; type: 'inline.resize'; nonce: string; height: number };
 
 /** A full-width warning: a saved password typed on another site, or a site imitating one you use. */
 export interface WarnInfo { kind: 'wrong-site' | 'lookalike'; site: string; savedFor: string; entryName: string | null }
@@ -259,6 +262,9 @@ export function parseInlineRequest(raw: unknown): InlineRequest | null {
       return { v: 1, type: m.type, nonce, entryId: m.entryId, force: m.force === true };
     case 'inline.generate':
       return { v: 1, type: 'inline.generate', nonce, force: m.force === true };
+    case 'inline.resize':
+      if (typeof m.height !== 'number' || !Number.isInteger(m.height) || m.height < 40 || m.height > 800) return null;
+      return { v: 1, type: 'inline.resize', nonce, height: m.height };
     case 'inline.save.decide': {
       const actions = ['save', 'update', 'never', 'dismiss', 'unlock'];
       const rules = ['domain', 'hostname', 'exact'];

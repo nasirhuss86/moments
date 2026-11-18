@@ -9,6 +9,7 @@ import type { PrfStatus } from '../shared/protocol';
 import { Tile, send } from '../popup/rpc';
 import { GlassFilter } from '../../../src/components/ui/GlassFilter';
 import { initTheme } from '../shared/theme';
+import { startLiquidGlass } from '../shared/liquidGlass';
 
 /**
  * Fingerprint/face unlock window (Phase 7.5). Runs in its own small window because the system
@@ -17,6 +18,7 @@ import { initTheme } from '../shared/theme';
  * doesn't sign you in.
  */
 initTheme();
+startLiquidGlass();
 document.documentElement.classList.add('window-page');
 const mode = new URLSearchParams(location.search).get('mode') === 'setup' ? 'setup' : 'unlock';
 
@@ -85,7 +87,7 @@ function App() {
 
   return (
     <div className="relative isolate flex min-h-screen flex-col items-center justify-center gap-4 p-5 text-center">
-      <CipherBackground className="-z-10" />
+      <CipherBackground fixed className="-z-10" />
       <Logo />
       <div className="pane flex w-full flex-col items-center gap-3.5 px-5 py-6">
       <Tile size="xl" tone={done ? 'ok' : 'primary'}>{done ? <CheckCircle2 size={30} /> : <Fingerprint size={30} />}</Tile>

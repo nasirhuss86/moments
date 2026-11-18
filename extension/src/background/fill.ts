@@ -22,7 +22,10 @@ import type { ContentRequest, FormKindWire, InlineMenu, InlineRequest, SaveInfo,
 import { frameOf as sharedFrameOf, warningFor, type Frame } from '../shared/frames';
 
 const MENU_TTL = 2 * 60_000;
-const CAPTURE_TTL = 5 * 60_000;
+/** How long a submitted login waits for "Save" (held in memory only). Long enough to finish signing up. */
+const CAPTURE_TTL = 30 * 60_000;
+/** Shown by a prompt whose save is no longer pending; the prompt then closes itself. */
+export const PROMPT_GONE = 'This prompt timed out. Submit the form again to save it.';
 
 interface MenuSession extends Frame { nonce: string; fieldId: string; formKind: FormKindWire; formOrigin: string | null; expires: number }
 interface Warning { nonce: string; tabId: number; url: URL; info: WarnInfo; entryId: string | null; expires: number }
@@ -179,7 +182,12 @@ function menuFor(msg: InlineRequest, sender: chrome.runtime.MessageSender) {
 
 function captureFor(msg: InlineRequest, sender: chrome.runtime.MessageSender) {
   const c = [...captures.values()].find((x) => x.nonce === msg.nonce);
-  if (!c || c.expires < Date.now() || sender.tab?.id !== c.tabId) throw new Error('This prompt expired.');
+  if (!c || c.expires < Date.now() || sender.tab?.id !== c.tabId) {
+    // Say why, then take the stale prompt away (only if that tab still shows this exact prompt).
+    const tabId = sender.tab?.id;
+    if (tabId !== undefined) setTimeout(() => void send(tabId, 0, { type: 'savebar.close', nonce: msg.nonce }).catch(() => {}), 2500);
+    throw new Error(PROMPT_GONE);
+  }
   return c;
 }
 
@@ -235,6 +243,17 @@ export async function handleInline(msg: InlineRequest, sender: chrome.runtime.Me
       const c: Capture = { nonce: nonce(), tabId: m.tabId, url: m.url, username, password, mode: existing ? 'update' : 'save', signedIn: true, entryId: existing?.id ?? null, expires: Date.now() + CAPTURE_TTL };
       setCapture(c);
       await send(m.tabId, 0, { type: 'savebar.show', nonce: c.nonce, height: barHeight(c.mode) }).catch(() => {});
+      return { ok: true };
+    }
+    case 'inline.resize': {
+      // Only the frame that owns this prompt, in the tab that shows it, can resize it.
+      const tabId = sender.tab?.id;
+      const m = menus.get(msg.nonce);
+      const c = [...captures.values()].find((x) => x.nonce === msg.nonce);
+      const w = warnings.get(msg.nonce);
+      const owner = m?.tabId === tabId ? m : c?.tabId === tabId ? c : w?.tabId === tabId ? w : null;
+      if (!owner || tabId === undefined) throw new Error('This prompt expired.');
+      await send(tabId, m === owner ? m.frameId : 0, { type: 'frame.resize', nonce: msg.nonce, height: msg.height }).catch(() => {});
       return { ok: true };
     }
     case 'inline.close': {
