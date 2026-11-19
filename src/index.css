@@ -760,3 +760,81 @@ button:disabled {
 .auth-glass .input:focus {
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
+
+/* ==========================================================================
+   LIQUID GLASS SETTINGS (html.lg; off = Classic)
+   Set by src/utils/glass/engine.ts from the user's Glass settings, shared with the
+   extension. Each glass element gets its own lens in --lg-backdrop; its ::before draws
+   it. --lg-backdrop must not inherit, or a button inside a panel would use the panel's
+   (differently sized) lens.
+   ========================================================================== */
+@property --lg-backdrop { syntax: "*"; inherits: false; }
+
+:root { --lg-hover: rgb(255 255 255 / 0.24); }
+.dark { --lg-hover: rgb(255 255 255 / 0.06); }
+
+html.lg .glass:not(.glass-primary, .glass-danger, .glass-dark)::before,
+html.lg .liquid-glass::before {
+  --lg-backdrop: inherit;
+  backdrop-filter: var(--lg-backdrop, blur(var(--lg-frost)) saturate(165%));
+}
+
+/* Neutral buttons: the user's tint, rim light and shadow. */
+html.lg .glass:not(.glass-primary, .glass-danger, .glass-active, .glass-dark)::before { background: var(--lg-tint); }
+html.lg .glass:not(.glass-primary, .glass-danger, .glass-active, .glass-dark)::after { box-shadow: var(--lg-rim), var(--lg-drop-sm); }
+@media (hover: hover) {
+  html.lg .glass:not(.glass-primary, .glass-danger, .glass-active, .glass-dark):hover:not(:disabled)::before {
+    background: linear-gradient(var(--lg-hover), var(--lg-hover)), var(--lg-tint);
+  }
+}
+
+/* Glass cards and panels. */
+html.lg .liquid-glass::before { background: var(--lg-tint); }
+html.lg .liquid-glass::after { box-shadow: var(--lg-rim), var(--lg-drop); }
+/* Menus, dropdowns and the command palette stay readable: the tint sits on a surface base that thins as frost rises. */
+html.lg .liquid-glass-panel::before {
+  background: linear-gradient(var(--lg-tint), var(--lg-tint)), color-mix(in srgb, var(--surface) calc(90% - var(--lg-frost-n) * 1%), transparent);
+}
+/* Sign-in and install cards hold forms: a light base under the tint. */
+html.lg .auth-glass::before {
+  background: linear-gradient(var(--lg-tint), var(--lg-tint)), color-mix(in srgb, var(--surface) calc(32% - var(--lg-frost-n) * 0.6%), transparent);
+}
+
+/* Glass settings: preview scene behind the draggable lens. */
+.lg-scene { background: linear-gradient(100deg, #b9bcc6, #eef0f4 70%); }
+.dark .lg-scene { background: linear-gradient(100deg, #1b1d24, #343844 70%); }
+
+/* Range sliders: filled track, white glass thumb. */
+.lg-range { appearance: none; display: block; width: 100%; height: 24px; background: transparent; cursor: pointer; }
+.lg-range:disabled { cursor: default; }
+.lg-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--fill), color-mix(in srgb, var(--fg) 13%, transparent) var(--fill));
+}
+.lg-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 7px rgb(0 0 0 / 0.25), inset 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  transition: transform 120ms ease;
+}
+.lg-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--fill), color-mix(in srgb, var(--fg) 13%, transparent) var(--fill));
+}
+.lg-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 7px rgb(0 0 0 / 0.25), inset 0 0 0 0.5px rgb(0 0 0 / 0.08);
+}
+.lg-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.lg-range:focus-visible { outline: none; }
+.lg-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent), 0 2px 7px rgb(0 0 0 / 0.25); }

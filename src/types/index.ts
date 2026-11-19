@@ -1,3 +1,5 @@
+import type { GlassPrefs } from '../utils/glass/prefs';
+
 export type Category = 'screenshots' | 'other';
 
 export type Filter = 'all' | 'recent' | 'favorites' | 'videos' | 'screenshots' | 'located' | `year-${number}`;
@@ -12,6 +14,8 @@ export interface Preferences {
     theme: ThemePref;
     galleryLayout: GalleryLayout;
     developerOptions?: boolean;
+    /** Liquid-glass look (Settings → Glass). */
+    glass: GlassPrefs;
   };
   security: {
     secureVaultAutoLock: SecureVaultAutoLock;

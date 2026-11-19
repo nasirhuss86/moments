@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, CloudCog, Code2, Copy, Globe, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
+import { ChevronRight, CloudCog, Code2, Copy, Droplet, Globe, KeyRound, LogOut, Monitor, Moon, Search, ShieldCheck, Smartphone, Sun, Workflow } from '../components/ui/icons';
 import { DeveloperPortal } from '../components/developer/DeveloperPortal';
 import { SecurityControls } from '../components/SecurityControls';
 import { DevicesList } from '../components/DevicesList';
+import { GlassControls } from '../components/glass/GlassControls';
+import { canBend } from '../utils/glass/engine';
+import { DEFAULT_GLASS, PRESETS, presetOf } from '../utils/glass/prefs';
 import { cn } from '../utils/format';
 import { post } from '../services/api';
 import { useLibrary } from '../stores/library';
@@ -157,6 +160,37 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
+/** Settings → Glass: the liquid-glass look on buttons, cards and menus, saved to the account. */
+function GlassSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const glass = usePreferences((s) => s.preferences.appearance.glass);
+  const setGlass = usePreferences((s) => s.setGlass);
+  const bendable = useMemo(() => canBend(), []);
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title="Glass"
+      description="How glass buttons, cards and menus look. Saved to your account, so it follows you to every device."
+      footer={
+        <>
+          <Button size="lg" className="w-full sm:h-10 sm:w-auto sm:text-sm" disabled={glass.classic} onClick={() => setGlass(DEFAULT_GLASS)}>
+            Reset to Classic
+          </Button>
+          <Button variant="primary" size="lg" className="w-full sm:h-10 sm:w-auto sm:text-sm" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <GlassControls prefs={glass} onChange={setGlass} bendable={bendable} cardClass="rounded-[20px] shadow-[0_0_0_1px_var(--border)]" rowClass="rounded-[14px]" lensClass="liquid-glass" />
+        {!bendable && <p className="px-1 text-[12.5px] leading-snug text-muted">This browser can’t bend the background, so you’ll see the frost, tint and light effects without refraction. Open Moments in Chrome or Edge on a computer for the full effect.</p>}
+      </div>
+    </Sheet>
+  );
+}
+
 const NOTIFICATION_OPTIONS: { kind: NotificationKind; label: string; detail: string }[] = [
   { kind: 'album_activity', label: 'Shared album activity', detail: 'People joining, adding photos and commenting' },
   { kind: 'share_viewed', label: 'Link opened', detail: 'At most once an hour per link' },
@@ -205,6 +239,8 @@ export default function Settings() {
   const devOptions = usePreferences((s) => s.preferences.appearance.developerOptions ?? false);
   const setDevOptions = usePreferences((s) => s.setDeveloperOptions);
   const [devPortalOpen, setDevPortalOpen] = useState(false);
+  const [glassOpen, setGlassOpen] = useState(false);
+  const glassStyle = usePreferences((s) => presetOf(s.preferences.appearance.glass));
 
   useEffect(() => {
     if (account && location.hash === '#notifications') document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
@@ -258,6 +294,7 @@ export default function Settings() {
             <p className="mb-3.5 text-[13px] text-muted">Applies everywhere photos are shown, on all your devices.</p>
             <LayoutPicker />
           </div>
+          <Row icon={Droplet} label="Glass" detail={`${glassStyle ? PRESETS[glassStyle].label : 'Custom'} · refraction, frost, tint and light effects`} onClick={() => setGlassOpen(true)} />
         </Group>
 
         <Group title="Storage">
@@ -327,6 +364,7 @@ export default function Settings() {
       <Sheet open={devPortalOpen} onClose={() => setDevPortalOpen(false)} title="Developer Portal & API" size="lg">
         <DeveloperPortal onClose={() => setDevPortalOpen(false)} />
       </Sheet>
+      <GlassSheet open={glassOpen} onClose={() => setGlassOpen(false)} />
       <PrivacySheet open={privacy} onClose={() => setPrivacy(false)} />
       <PasswordSheet open={password} onClose={() => setPassword(false)} />
       <ConfirmDialog

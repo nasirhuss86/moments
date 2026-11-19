@@ -1,4 +1,4 @@
-// Lens geometry for liquidGlass.ts (no DOM, so it is unit-tested in Node).
+// Lens geometry for the liquid-glass engine (no DOM, so it is unit-tested in Node).
 
 /** Lens strength across the rim: t = 0 at the edge, 1 where the flat middle starts. */
 export function rimProfile(t: number) {

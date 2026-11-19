@@ -1,3 +1,4 @@
+import { DEFAULT_GLASS, normalizeGlass } from '../utils/glass/prefs';
 import type { GalleryLayout, NotificationKind, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 
 export interface StoredPreferences {
@@ -19,7 +20,7 @@ export interface PreferencesApi {
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  appearance: { theme: 'system', galleryLayout: 'studio', developerOptions: false },
+  appearance: { theme: 'system', galleryLayout: 'studio', developerOptions: false, glass: DEFAULT_GLASS },
   security: { secureVaultAutoLock: '5' },
   notifications: { muted: [] },
 };
@@ -44,6 +45,7 @@ export function normalizePreferences(raw: unknown): Preferences {
       theme: THEMES.includes(a?.theme as ThemePref) ? (a!.theme as ThemePref) : DEFAULT_PREFERENCES.appearance.theme,
       galleryLayout: LAYOUTS.includes(mapped) ? mapped : DEFAULT_PREFERENCES.appearance.galleryLayout,
       developerOptions: typeof a?.developerOptions === 'boolean' ? a.developerOptions : false,
+      glass: normalizeGlass(a?.glass),
     },
     security: {
       secureVaultAutoLock: AUTO_LOCKS.includes(security?.secureVaultAutoLock as SecureVaultAutoLock)

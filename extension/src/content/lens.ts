@@ -9,7 +9,7 @@
  * Settings come from chrome.storage.local (the user's Glass settings), never the page's storage.
  */
 import { GLASS_KEY, normalizeGlass, type GlassPrefs } from '../shared/glassPrefs';
-import { bezelFor, filterMarkup, refractionField } from '../shared/liquidGlassMath';
+import { bezelFor, filterMarkup, refractionField } from '../../../src/utils/glass/math';
 
 const SVG = 'http://www.w3.org/2000/svg';
 

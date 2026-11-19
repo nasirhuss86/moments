@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { adjustGlass, type GlassPrefs } from '../utils/glass/prefs';
 import type { GalleryLayout, NotificationKind, Preferences, SecureVaultAutoLock, ThemePref } from '../types';
 import {
   accountPreferencesApi,
@@ -17,6 +18,8 @@ interface PreferencesState {
   setTheme: (theme: ThemePref) => void;
   setGalleryLayout: (layout: GalleryLayout) => void;
   setDeveloperOptions: (developerOptions: boolean) => void;
+  /** Adjusting anything leaves Classic; a preset or reset passes its own `classic`. */
+  setGlass: (patch: Partial<GlassPrefs>) => void;
   setSecureVaultAutoLock: (secureVaultAutoLock: SecureVaultAutoLock) => void;
   setNotificationMuted: (kind: NotificationKind, muted: boolean) => void;
   /** Loads the account's preferences and keeps them in sync. Call on sign-in. */
@@ -52,6 +55,7 @@ export const usePreferences = create<PreferencesState>()((set, get) => {
     setTheme: (theme) => update({ theme }),
     setGalleryLayout: (galleryLayout) => update({ galleryLayout }),
     setDeveloperOptions: (developerOptions) => update({ developerOptions }),
+    setGlass: (patch) => update({ glass: adjustGlass(get().preferences.appearance.glass, patch) }),
     setSecureVaultAutoLock: (secureVaultAutoLock) => updateSecurity({ secureVaultAutoLock }),
     setNotificationMuted: (kind, muted) => {
       const current = get().preferences.notifications.muted.filter((k) => k !== kind);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bezelFor, refractionField, rimProfile } from '../src/shared/liquidGlassMath.ts';
-import { DEFAULT_GLASS, PRESETS, normalizeGlass, presetOf } from '../src/shared/glassPrefs.ts';
+import { bezelFor, refractionField, rimProfile } from '../../src/utils/glass/math.ts';
+import { DEFAULT_GLASS, PRESETS, normalizeGlass, presetOf } from '../../src/utils/glass/prefs.ts';
 
 const at = (f, w, x, y) => { const k = (y * w + x) * 4; return [f[k] - 128, f[k + 1] - 128]; };
 
