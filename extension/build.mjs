@@ -23,15 +23,19 @@ const publishDir = publishAt > 0 ? resolve(process.argv[publishAt + 1] ?? '') : 
 if (publishDir && !zip) throw new Error('--publish needs --zip.');
 const apiBase = (process.env.VITE_EXT_API_BASE || 'https://moments.moments-cloud-storage.workers.dev').replace(/\/$/, '');
 const apiOrigin = new URL(apiBase).origin;
-const define = { 'import.meta.env.VITE_EXT_API_BASE': JSON.stringify(apiBase) };
+// Website origins the extension may pick a sign-in up from (see src/background/web.ts). The API origin
+// serves the website too; production also has the Azure-hosted site. Override: VITE_EXT_WEB_ORIGINS=a,b
+const webOrigins = [...new Set((process.env.VITE_EXT_WEB_ORIGINS || (process.env.VITE_EXT_API_BASE ? apiOrigin : `${apiOrigin},https://moments-cloud.eastus.cloudapp.azure.com`))
+  .split(',').map((s) => s.trim()).filter(Boolean).map((s) => new URL(s).origin))];
+const define = { 'import.meta.env.VITE_EXT_API_BASE': JSON.stringify(apiBase), 'import.meta.env.VITE_EXT_WEB_ORIGINS': JSON.stringify(webOrigins.join(',')) };
 const shared = { configFile: false, root, define, logLevel: 'warn', build: { sourcemap: !zip && 'inline', minify: zip, emptyOutDir: false, outDir: dist, watch: watch ? {} : null } };
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-// Manifest: the API origin is the only host the extension may reach by default.
+// Manifest: the API origin and the Moments website origins are the only hosts it may reach by default.
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-manifest.host_permissions = manifest.host_permissions.map((h) => h.replace('__API_ORIGIN__', apiOrigin));
+manifest.host_permissions = [...new Set([...manifest.host_permissions.map((h) => h.replace('__API_ORIGIN__', apiOrigin)), ...webOrigins.map((o) => `${o}/*`)])];
 // Tests only: grant "every site" at install, because automated tests can't click Chrome's permission prompt.
 if (process.env.EXT_TEST_GRANT_ALL_SITES === '1') manifest.host_permissions.push('<all_urls>');
 writeFileSync(join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2));

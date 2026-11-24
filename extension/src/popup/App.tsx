@@ -7,6 +7,7 @@ import { Logo } from '../../../src/components/ui/Logo';
 import { CipherBackground } from '../../../src/components/ui/CipherBackground';
 import type { EntrySummary, ExtensionState, PendingAuthenticator, PopupRequest } from '../shared/protocol';
 import { IconBtn, Switch, Tile, send } from './rpc';
+import { defaultDeviceName } from '../shared/device';
 import { availableUpdate, downloadPage } from '../shared/update';
 import { AddAuthenticator, Codes } from './Codes';
 import { Saves } from './Saves';
@@ -17,12 +18,6 @@ const API_BASE: string = import.meta.env.VITE_EXT_API_BASE;
 
 type Body<T> = T extends unknown ? Omit<T, 'v'> : never;
 
-function defaultDeviceName() {
-  const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : 'Chrome';
-  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'this computer';
-  return `${browser} on ${os}`;
-}
 
 export function App() {
   const [state, setState] = useState<ExtensionState | null>(null);
@@ -30,6 +25,8 @@ export function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [glassOpen, setGlassOpen] = useState(false);
+  // Website sign-in: undefined while checking, null when there is none.
+  const [web, setWeb] = useState<{ username: string } | null | undefined>(undefined);
 
   const run = async (msg: Body<PopupRequest>) => {
     setBusy(true); setError('');
@@ -42,6 +39,15 @@ export function App() {
   };
 
   useEffect(() => { void run({ type: 'state.get' }); }, []);
+  // Signed out: pick the sign-in up from the Moments website if there is one.
+  useEffect(() => {
+    if (state?.status !== 'signedOut') return;
+    void send({ type: 'auth.web' }).then((r) => {
+      if (r.state) setState(r.state);
+      setWeb(r.ok ? r.web ?? null : null);
+    });
+  }, [state?.status]);
+  const connect = () => run({ type: 'auth.connect' });
   useEffect(() => {
     if (state?.status !== 'unlocked') { setEntries([]); return; }
     void send({ type: 'entries.list' }).then((r) => { if (r.ok && r.entries) setEntries(r.entries); else if (!r.ok) setError(r.error); });
@@ -67,9 +73,10 @@ export function App() {
         <UpdateBanner />
         {glassOpen ? <GlassSettings onClose={() => setGlassOpen(false)} />
           : !state ? <Centered><Loader2 className="animate-spin text-muted" /></Centered>
-          : state.status === 'signedOut' ? <SignIn busy={busy} error={error} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />
+          : state.status === 'signedOut' ? (web === undefined ? <Centered><Loader2 className="animate-spin text-muted" aria-label="Looking for your Moments sign-in" /></Centered>
+            : <SignIn busy={busy} error={error} web={web} onContinue={() => void connect()} onSubmit={(username, password, deviceName) => void run({ type: 'auth.signIn', username, password, deviceName })} />)
           : state.status === 'twoFactor' ? <Code busy={busy} error={error} onSubmit={(code) => void run({ type: 'auth.twoFactor', code })} onCancel={() => void run({ type: 'auth.signOut' })} />
-          : state.status === 'locked' ? <Unlock username={state.username} busy={busy} error={error} onSubmit={(password) => run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
+          : state.status === 'locked' ? <Unlock username={state.username} connected={state.fromWeb === true} busy={busy} error={error} onSubmit={(password) => run({ type: 'vault.unlock', password })} onSignOut={() => void run({ type: 'auth.signOut' })} />
           : <Unlocked state={state} entries={entries} error={error} />}
       </main>
     </div>
@@ -140,6 +147,9 @@ function Unlocked({ state, entries, error }: { state: Extract<ExtensionState, { 
   );
 }
 
+/** Where "Open it" goes: the first Moments website origin built into the extension. */
+const WEB_HOME = `${String(import.meta.env.VITE_EXT_WEB_ORIGINS || import.meta.env.VITE_EXT_API_BASE).split(',')[0]}/`;
+
 const Centered = ({ children }: { children: React.ReactNode }) => <div className="flex flex-1 items-center justify-center">{children}</div>;
 const ErrorText = ({ error }: { error: string }) => (error ? <p role="alert" className="text-[13px] font-medium text-danger">{error}</p> : null);
 
@@ -151,15 +161,31 @@ function Primary({ busy, children, disabled }: { busy: boolean; children: React.
   );
 }
 
-function SignIn({ busy, error, onSubmit }: { busy: boolean; error: string; onSubmit: (u: string, p: string, d: string) => void }) {
+function SignIn({ busy, error, web, onContinue, onSubmit }: { busy: boolean; error: string; web: { username: string } | null; onContinue: () => void; onSubmit: (u: string, p: string, d: string) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
+  const [manual, setManual] = useState(!web);
+  if (web && !manual) {
+    return (
+      <div className="pane mt-2 flex flex-col gap-3 p-5">
+        <Tile size="xl" className="mx-auto"><User size={26} /></Tile>
+        <h1 className="text-center text-[18px] font-bold text-fg">Continue as @{web.username}?</h1>
+        <p className="text-center text-[13px] text-muted">You’re signed in on the Moments website in this browser. Use that account here, no sign-in needed.</p>
+        <ErrorText error={error} />
+        <button type="button" disabled={busy} onClick={onContinue} className="glass glass-primary h-11 w-full text-[14.5px] font-semibold">
+          {busy && <Loader2 size={17} className="animate-spin" />}Continue as @{web.username}
+        </button>
+        <button type="button" className="text-[13px] font-medium text-muted hover:text-fg" onClick={() => setManual(true)}>Use a different account</button>
+      </div>
+    );
+  }
   return (
     <form className="pane mt-2 flex flex-col gap-3 p-4" onSubmit={(e) => { e.preventDefault(); onSubmit(username.trim(), password, deviceName.trim()); setPassword(''); }}>
       <Tile size="lg"><KeyRound size={22} /></Tile>
       <h1 className="text-[18px] font-bold text-fg">Sign in to Moments</h1>
       <p className="text-[13px] text-muted">Your password never leaves this browser. Keys are derived here, like on the website.</p>
+      {!web && <p className="text-[12.5px] text-muted">Already signed in on the Moments website? <button type="button" className="font-semibold text-primary hover:underline" onClick={() => { void chrome.tabs.create({ url: WEB_HOME }); window.close(); }}>Open it</button> and the extension connects by itself.</p>}
       <input className="input" autoFocus autoComplete="username" placeholder="Username" aria-label="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
       <input className="input" type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
       <label className="text-[12.5px] text-muted">This browser’s name (shown in Settings → Devices)
@@ -186,21 +212,24 @@ function Code({ busy, error, onSubmit, onCancel }: { busy: boolean; error: strin
   );
 }
 
-function Unlock({ username, busy, error, onSubmit, onSignOut }: { username: string; busy: boolean; error: string; onSubmit: (p: string) => Promise<boolean>; onSignOut: () => void }) {
+function Unlock({ username, connected, busy, error, onSubmit, onSignOut }: { username: string; connected: boolean; busy: boolean; error: string; onSubmit: (p: string) => Promise<boolean>; onSignOut: () => void }) {
   const [password, setPassword] = useState('');
   const bio = useBiometric();
-  const [setupNext, setSetupNext] = useState(false);
+  // Just connected from the website: offer fingerprint by default, so this is the only password prompt.
+  const [setupNext, setSetupNext] = useState(connected);
   const submit = async () => {
     const value = password;
     setPassword('');
     // Unlocked with the password and asked for fingerprint next time: run setup now (it needs the keys).
-    if ((await onSubmit(value)) && setupNext) openBiometricWindow('setup');
+    if ((await onSubmit(value)) && setupNext && bio.available && bio.enrolled === false) openBiometricWindow('setup');
   };
   return (
     <form className="pane mt-2 flex flex-col gap-3 p-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Tile size="xl" className="mx-auto"><Lock size={26} /></Tile>
       <h1 className="text-center text-[18px] font-bold text-fg">Locked</h1>
-      <p className="text-center text-[13px] text-muted">Signed in as <b className="text-fg">@{username}</b>. Enter your password to unlock.</p>
+      <p className="text-center text-[13px] text-muted">{connected
+        ? <>Connected from the Moments website as <b className="text-fg">@{username}</b>. Enter your password once to open your encrypted vault here.</>
+        : <>Signed in as <b className="text-fg">@{username}</b>. Enter your password to unlock.</>}</p>
       <input className="input" type="password" autoFocus autoComplete="current-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
       <ErrorText error={error} />
       <Primary busy={busy} disabled={!password}>Unlock</Primary>

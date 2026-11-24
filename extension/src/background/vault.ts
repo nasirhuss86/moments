@@ -67,13 +67,16 @@ export async function state(): Promise<ExtensionState> {
   if (pending2fa && pending2fa.expires > Date.now()) return { status: 'twoFactor', username: pending2fa.username };
   if (!device) return { status: 'signedOut' };
   const k = await rehydrate();
-  if (!k) return { status: 'locked', username: device.username };
+  if (!k) {
+    const { linkedFromWeb } = await chrome.storage.local.get('linkedFromWeb');
+    return { status: 'locked', username: device.username, fromWeb: linkedFromWeb === true };
+  }
   return { status: 'unlocked', username: device.username, secureVault: Boolean(k.secure), autoLockMinutes: await autoLockMinutes() };
 }
 
 // --- Sign-in and unlock ------------------------------------------------------------------------
 
-interface DeviceSignIn { token: string; deviceId: string; account: { id: string; username: string; wrappedVaultKey: string; wrappedHashKey: string } }
+export interface DeviceSignIn { token: string; deviceId: string; account: { id: string; username: string; wrappedVaultKey: string; wrappedHashKey: string } }
 
 async function deriveFor(username: string, password: string) {
   const kdf = await api<{ kdfSalt: string; kdfIterations: number }>('/auth/prelogin', { body: { username } });
@@ -100,10 +103,22 @@ export async function completeTwoFactor(code: string) {
   await finishSignIn(r, p.encKey);
 }
 
+const deviceFrom = (r: DeviceSignIn): Device => ({ token: r.token, deviceId: r.deviceId, userId: r.account.id, username: r.account.username, wrappedVaultKey: r.account.wrappedVaultKey, wrappedHashKey: r.account.wrappedHashKey });
+
 async function finishSignIn(r: DeviceSignIn, encKey: CryptoKey) {
-  const device: Device = { token: r.token, deviceId: r.deviceId, userId: r.account.id, username: r.account.username, wrappedVaultKey: r.account.wrappedVaultKey, wrappedHashKey: r.account.wrappedHashKey };
+  const device = deviceFrom(r);
   await setDevice(device);
+  await chrome.storage.local.remove('autoConnect');
   await openKeys(device, encKey);
+}
+
+/** A device session picked up from the website (see web.ts): signed in, but locked until the password or fingerprint. */
+export async function linkDevice(r: DeviceSignIn) {
+  if (!r?.token?.startsWith('mdt_') || !r.account?.id) throw new Error('Moments sent an unexpected answer.');
+  await lock();
+  await chrome.storage.local.remove(['prf', 'autoConnect']); // fingerprint unlock belonged to an older device session
+  await setDevice(deviceFrom(r));
+  await chrome.storage.local.set({ linkedFromWeb: true }); // until the first unlock: the popup says where it came from
 }
 
 export async function unlock(password: string) {
@@ -134,6 +149,7 @@ async function openKeys(device: Device, encKey: CryptoKey) {
     keys = { vault: vaultKey, hash: await importHmac(hashRaw), secure: secureRaw ? await importAes(secureRaw, false) : null };
     const stored: StoredKeys = { userId: device.userId, vault: b64u(vaultRaw), hash: b64u(hashRaw), secure: secureRaw ? b64u(secureRaw) : null };
     await chrome.storage.session.set({ keys: stored, lastActivity: Date.now() });
+    await chrome.storage.local.remove('linkedFromWeb');
   } finally {
     vaultRaw.fill(0); hashRaw.fill(0); secureRaw?.fill(0);
   }
@@ -152,6 +168,9 @@ export async function lock() {
 async function forgetDevice() {
   await lock();
   await setDevice(null);
+  // Signed out on purpose (or revoked from the website): don't reconnect from the website by itself.
+  await chrome.storage.local.set({ autoConnect: false });
+  await chrome.storage.local.remove('linkedFromWeb');
   await chrome.storage.local.remove('prf'); // fingerprint unlock is tied to this device session
 }
 

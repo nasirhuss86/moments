@@ -8,6 +8,7 @@ import { fillActiveTab, forgetPending, handleContent, handleInline, handleWarnin
 import { health } from './guard';
 import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
 import { pullGlass, watchGlass } from './glassSync';
+import { autoConnect, connectFromWeb, isWebOrigin, webSession } from './web';
 import { albumTitle, buildMenus, cancelSave, capturePage, isPipelineSite, listJobs, onSaveProgress, sendToPipeline, startSave, titleFor } from './save';
 
 /** Keeps the right-click menu in step with lock state (album names only while unlocked). */
@@ -43,6 +44,18 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
       case 'vault.unlock': await unlock(msg.password); void syncMenus(); void resumeCaptures(); break;
       case 'vault.lock': await lockAll(); break;
       case 'auth.signOut': forgetPending(); await signOut(); void syncMenus(); break;
+      case 'auth.web': {
+        if ((await state()).status !== 'signedOut') break;
+        if (await autoConnect()) { void syncMenus(); void pullGlass(true); return { ok: true, state: await state(), connected: true }; }
+        const found = await webSession();
+        return { ok: true, state: await state(), web: found ? { username: found.username } : null };
+      }
+      case 'auth.connect': {
+        const found = await webSession();
+        if (!found) throw new Error('You’re not signed in on the Moments website in this browser.');
+        await connectFromWeb(found.origin); void syncMenus(); void pullGlass(true);
+        return { ok: true, state: await state(), connected: true };
+      }
       case 'saves.list': return { ok: true, state: await state(), saves: listJobs() };
       case 'prf.status': return { ok: true, state: await state(), prf: await prfStatus() };
       case 'prf.unlock': await unlockWithPrf(msg.output); void syncMenus(); void resumeCaptures(); break;
@@ -159,6 +172,15 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
 // Right-click menu: Save to Moments (library/albums), the downloader for video sites, and QR scan.
 chrome.runtime.onInstalled.addListener(() => void syncMenus());
 chrome.runtime.onStartup.addListener(() => { void syncMenus(); void pullGlass(true); });
+
+// Signed in on the Moments website? Connect the extension too, without asking (see web.ts).
+// SPA navigation (e.g. sign-in → Photos) changes the URL without a page load, so watch both.
+chrome.runtime.onInstalled.addListener(() => void autoConnect().then((c) => { if (c) void syncMenus(); }));
+chrome.runtime.onStartup.addListener(() => void autoConnect().then((c) => { if (c) void syncMenus(); }));
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (!(change.status === 'complete' || change.url) || !isWebOrigin(tab.url)) return;
+  void autoConnect(new URL(tab.url!).origin).then((c) => { if (c) { void syncMenus(); void pullGlass(true); } });
+});
 
 // Glass settings follow the Moments account (see glassSync.ts).
 watchGlass();

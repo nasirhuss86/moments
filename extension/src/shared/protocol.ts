@@ -13,6 +13,10 @@ export type PopupRequest =
   | { v: 1; type: 'vault.unlock'; password: string }
   | { v: 1; type: 'vault.lock' }
   | { v: 1; type: 'auth.signOut' }
+  /** Looks for a Moments website sign-in; connects right away unless auto-connect was turned off by a sign-out. */
+  | { v: 1; type: 'auth.web' }
+  /** "Continue as @name": connects from the website sign-in now. */
+  | { v: 1; type: 'auth.connect' }
   | { v: 1; type: 'entries.list' }
   | { v: 1; type: 'tab.matches' }
   | { v: 1; type: 'tab.fill'; entryId: string }
@@ -73,11 +77,11 @@ export interface EntrySummary {
 export type ExtensionState =
   | { status: 'signedOut' }
   | { status: 'twoFactor'; username: string }
-  | { status: 'locked'; username: string }
+  | { status: 'locked'; username: string; fromWeb?: boolean }
   | { status: 'unlocked'; username: string; secureVault: boolean; autoLockMinutes: number };
 
 export type PopupResponse =
-  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[]; health?: HealthReport; prf?: PrfStatus }
+  | { ok: true; state: ExtensionState; entries?: EntrySummary[]; matches?: EntrySummary[]; site?: string; value?: string; codes?: CodeRow[]; codesLocked?: boolean; pending?: PendingAuthenticator | null; settings?: Settings; saves?: SaveJob[]; health?: HealthReport; prf?: PrfStatus; web?: { username: string } | null; connected?: boolean }
   | { ok: false; error: string; state?: ExtensionState };
 
 const B64U = /^[A-Za-z0-9_-]+$/;
@@ -92,6 +96,8 @@ export function parsePopupRequest(raw: unknown): PopupRequest | null {
     case 'state.get':
     case 'vault.lock':
     case 'auth.signOut':
+    case 'auth.web':
+    case 'auth.connect':
     case 'entries.list':
     case 'tab.matches':
     case 'clipboard.clearLater':

@@ -468,6 +468,18 @@ account.delete('/me/devices/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * The extension picking up the website's sign-in: a website (cookie) session mints a device session,
+ * so the extension needs no username, password or 2FA code. No keys are involved: the extension
+ * still unlocks with the password (or fingerprint) because the website's keys can't be exported.
+ * Cross-site pages can't call this: it needs the app header (no CORS is ever granted) and the cookie.
+ */
+account.post('/me/device/link', async (c) => {
+  rejectDevice(c);
+  const b = await body<{ deviceName?: string }>(c);
+  return c.json(await createDeviceSession(c, c.get('userId'), b.deviceName));
+});
+
 /** The extension signing itself out. */
 account.post('/me/device/logout', async (c) => {
   const deviceId = c.get('deviceId');
