@@ -18,6 +18,7 @@ export function GlassSettings({ onClose }: { onClose: () => void }) {
           <RotateCcw size={13} /> Reset
         </button>
       </div>
+      <p className="-mt-1 px-1 text-[12px] leading-snug text-muted">Saved to your Moments account when you’re signed in, so the website matches.</p>
       <GlassControls prefs={p} onChange={(patch) => void setGlassPrefs(patch)} bendable cardClass="pane" rowClass="pane-row" lensClass="pane" />
     </div>
   );

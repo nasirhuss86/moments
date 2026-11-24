@@ -171,7 +171,7 @@ function GlassSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       onClose={onClose}
       size="sm"
       title="Glass"
-      description="How glass buttons, cards and menus look. Saved to your account, so it follows you to every device."
+      description="How glass buttons, cards and menus look. Saved to your account, so it follows you to every device and the browser extension."
       footer={
         <>
           <Button size="lg" className="w-full sm:h-10 sm:w-auto sm:text-sm" disabled={glass.classic} onClick={() => setGlass(DEFAULT_GLASS)}>

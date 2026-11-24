@@ -7,6 +7,7 @@ import { completeTwoFactor, enrollPrf, entries, lock, lockIfIdle, openEntry, prf
 import { fillActiveTab, forgetPending, handleContent, handleInline, handleWarning, resumeCaptures, syncContentScripts, tabMatches } from './fill';
 import { health } from './guard';
 import { clearClipboard, codes, codesAllowed, forgetAuthenticator, getSettings, pasteAuthenticator, pendingAuthenticator, savePending, scanVisibleTab, setSettings, unlockCodes } from './totp';
+import { pullGlass, watchGlass } from './glassSync';
 import { albumTitle, buildMenus, cancelSave, capturePage, isPipelineSite, listJobs, onSaveProgress, sendToPipeline, startSave, titleFor } from './save';
 
 /** Keeps the right-click menu in step with lock state (album names only while unlocked). */
@@ -36,9 +37,9 @@ async function handlePopup(raw: unknown): Promise<PopupResponse> {
   if (!msg) return { ok: false, error: 'Bad request' };
   try {
     switch (msg.type) {
-      case 'state.get': break;
-      case 'auth.signIn': await signIn(msg.username, msg.password, msg.deviceName); void syncMenus(); void resumeCaptures(); break;
-      case 'auth.twoFactor': await completeTwoFactor(msg.code); void syncMenus(); void resumeCaptures(); break;
+      case 'state.get': void pullGlass(); break;
+      case 'auth.signIn': await signIn(msg.username, msg.password, msg.deviceName); void syncMenus(); void resumeCaptures(); void pullGlass(true); break;
+      case 'auth.twoFactor': await completeTwoFactor(msg.code); void syncMenus(); void resumeCaptures(); void pullGlass(true); break;
       case 'vault.unlock': await unlock(msg.password); void syncMenus(); void resumeCaptures(); break;
       case 'vault.lock': await lockAll(); break;
       case 'auth.signOut': forgetPending(); await signOut(); void syncMenus(); break;
@@ -157,7 +158,10 @@ chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
 
 // Right-click menu: Save to Moments (library/albums), the downloader for video sites, and QR scan.
 chrome.runtime.onInstalled.addListener(() => void syncMenus());
-chrome.runtime.onStartup.addListener(() => void syncMenus());
+chrome.runtime.onStartup.addListener(() => { void syncMenus(); void pullGlass(true); });
+
+// Glass settings follow the Moments account (see glassSync.ts).
+watchGlass();
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const id = String(info.menuItemId);
   void (async () => {

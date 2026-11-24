@@ -70,6 +70,22 @@ try {
   const sessionText = await popup.eval(`chrome.storage.session.get().then((s) => JSON.stringify(s))`);
   assert.ok(!sessionText.includes('example-not-real-entry-password') && !sessionText.includes(password), 'no passwords in storage.session');
 
+  // Glass settings follow the account: a change in the popup reaches the account's preferences
+  // (other preferences untouched), and a newer account copy (from the website) reaches the extension.
+  const liquid = { classic: false, refraction: 70, frost: 1.5, tint: 'white', tintStrength: 14, dispersion: true, shine: true, depth: true };
+  await call('/me/preferences', { method: 'PUT', cookie, body: { preferences: { appearance: { theme: 'dark', galleryLayout: 'studio' } }, updatedAt: Date.now() - 60_000 } });
+  await popup.eval(`chrome.storage.local.set({ glass: ${JSON.stringify(liquid)} }).then(() => true)`);
+  let account;
+  for (let i = 0; i < 40; i++) {
+    account = (await call('/me/preferences', { method: 'GET', cookie })).data;
+    if (account?.preferences?.appearance?.glass?.refraction === 70) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.deepEqual(account.preferences.appearance.glass, liquid, 'popup glass change saved to the account');
+  assert.equal(account.preferences.appearance.theme, 'dark', 'other preferences kept');
+  const tinted = { ...liquid, refraction: 60, frost: 4, tint: 'brand', tintStrength: 22 };
+  await call('/me/preferences', { method: 'PUT', cookie, body: { preferences: { ...account.preferences, appearance: { ...account.preferences.appearance, glass: tinted } }, updatedAt: Date.now() + 1000 } });
+
   // Service-worker restart: keys come back from storage.session; still unlocked.
   const sw = (await browser.targets()).find((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${id}/`));
   assert.ok(sw, 'service worker running');
@@ -77,6 +93,8 @@ try {
   await popup.close();
   popup = await browser.open(popupUrl);
   await popup.waitFor(`document.body.textContent.includes('Example Bank')`, 'still unlocked after a worker restart', 30_000);
+  await popup.waitFor(`chrome.storage.local.get('glass').then((s) => s.glass?.tint === 'brand' && s.glass.refraction === 60)`, 'account glass adopted by the extension');
+  assert.equal(await popup.eval(`document.documentElement.classList.contains('lg')`), true, 'popup switched to the account look');
 
   // Lock, wrong password, unlock.
   await popup.eval(`document.querySelector('button[aria-label="Lock"]').click(), true`);
@@ -101,7 +119,7 @@ try {
   await popup.waitFor(`!!document.querySelector('input[aria-label="Username"]')`, 'back to sign-in after revocation', 60_000);
   assert.equal(await popup.eval(`chrome.storage.local.get().then((s) => 'device' in s)`), false, 'revoked device is forgotten');
 
-  console.log('Extension foundation E2E passed: sign-in, masked list, storage rules, worker restart, lock/unlock, revocation.');
+  console.log('Extension foundation E2E passed: sign-in, masked list, storage rules, glass follows the account, worker restart, lock/unlock, revocation.');
 } finally {
   await browser.close();
 }
